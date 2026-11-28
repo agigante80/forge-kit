@@ -5139,7 +5139,10 @@ c539_inject() {   # shell metacharacters and a leading dash reach the scanner by
 c539_concurrent() {   # each call's own rc (a bare `wait` always returns 0); on failure the stub counts go to stderr
   r539 "$RS539" "$L539" 'forge_issue_comment 5 a & p1=$!; forge_issue_comment 6 b & p2=$!; wait "$p1" || exit 41; wait "$p2" || exit 42' "$G539" STUBMODE=slow
   local whole; whole="$(grep -cE '^(RUN|ENV|FILE|SCRIPT|LOC) (private|public) ' "$T/stub539.log")"
+  # Two runs of EACH scanner, so a call that ran the private scanner twice and the public one never
+  # cannot fill the twenty lines and pass (CodeRabbit, pull request #608).
   [ "$R539RC" = 0 ] && [ "$whole" = 20 ] && [ "$(wc -l < "$T/stub539.log" | tr -d ' ')" = 20 ] \
+    && [ "$(grep -c '^RUN private ' "$T/stub539.log")" = 2 ] && [ "$(grep -c '^RUN public ' "$T/stub539.log")" = 2 ] \
     && [ "$(grep '^FILE private ' "$T/stub539.log" | sort -u | wc -l)" = 2 ] && return 0
   printf 'runs private %s public %s, distinct private files %s, posts %s, whole lines %s of %s\n' "$(grep -c '^RUN private' "$T/stub539.log")" \
     "$(grep -c '^RUN public' "$T/stub539.log")" "$(grep '^FILE private ' "$T/stub539.log" | sort -u | wc -l)" "$(reqs539 POST)" \
@@ -5148,7 +5151,9 @@ c539_concurrent() {   # each call's own rc (a bare `wait` always returns 0); on 
 }
 c539_shared_file() {   # for the shared-file mutant only: 0 (survived) unless the row caught a REAL shared file, 1 then
   if c539_concurrent; then return 0; fi
-  grep -q 'distinct private files 1,' "$T/e539" && return 1
+  # Only a WHOLE log counts: a scanner that never wrote its record also leaves one private path
+  # (CodeRabbit, pull request #608), and that must not credit the mutant.
+  grep -q 'distinct private files 1,' "$T/e539" && grep -q 'whole lines 20 of 20$' "$T/e539" && return 1
   return 0
 }
 c539_rel_cd() {   # load by a relative path in A, cd into B (sentinel + marked stubs in scripts/): B's stubs never run
@@ -5379,6 +5384,9 @@ mut539 'both calls write one absolute path' c539_shared_file \
   'mktemp "$_FORGE_TMPDIR/leak.XXXXXX"' "echo \"$T/m539/shared.txt\"" \
   'if mv -- "$f" "$f.txt" 2>/dev/null; then f="$f.txt"; fi' ':'
 rm -f "$T/m539/shared.txt"
+# The public scanner replaced by a second private run: twenty whole lines and two private paths,
+# so only the per-scanner RUN counts kill it (CodeRabbit, pull request #608).
+mut539 'the public scanner never runs' c539_concurrent 'for tool in private public; do' 'for tool in private private; do'
 rm -rf "$T"/tmp/tmp.*   # the directory that mutant leaves by design, so the leftover row below still means something
 mut539 'the size cap removed' c539_big '-gt 1048576 ]' '-gt 99999999999 ]'
 # each call site removed in turn (the Nth scan call in file order)
