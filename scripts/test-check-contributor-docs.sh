@@ -109,8 +109,13 @@ pkg() { tput_ package.json "{\"scripts\":{$1}}\n"; }
 # `mktemp -d` directory from an EXIT trap, and SIGKILL skips every trap, so killing the command's
 # group with KILL leaks a tmp.* directory into TMPDIR on each interrupt. TERM lets that trap run;
 # the wait then reaps it, so the suite exits only once the cleanup is done. The watcher only
-# sleeps, so it takes KILL. The bound-expiry path above already sends TERM (a plain `kill`), for
-# the same reason. Do not turn either into KILL.
+# sleeps, so it takes KILL, in the trap and on the early return alike (#605). The bound-expiry
+# path above already sends TERM (a plain `kill`), for the same reason. Do not turn either of the
+# command's two TERM kills into KILL.
+# WHY KILL FOR THE WATCHER ON THE EARLY RETURN (#605): a plain TERM there missed about 1 early
+# return in 370 and the watcher lived out its bound. The cause is a hypothesis, not established:
+# the TERM lands in the watcher's freshly forked child before it execs `sleep`, is taken by bash's
+# handler there and is lost at the exec; a signal that cannot be caught cannot be lost that way.
 # WHY THE OTHER COPIES' SIGNAL NOTE DOES NOT APPLY HERE: they bound with SIGALRM, read only status
 # 142 as 124 and follow ALRM with KILL after a grace (#315, #402). This copy sends plain TERM at the
 # bound with no escalation and reads every status >= 128 as 124, so a command that dies of any
@@ -123,7 +128,8 @@ pkg() { tput_ package.json "{\"scripts\":{$1}}\n"; }
 # suffices, so tidying one away leaves a single line between the suite and a hang).
 # COPIES (#261): the original, in scripts/test-check-public-leaks.sh, carries both notes and
 # records why there is no lockstep guard or shared helper; scripts/test-forge-lib.sh carries the
-# same body and notes as the original.
+# same body and notes as the original. All three end the early return with `kill -KILL -- -"$w"`
+# (#605), the one line of the watcher this copy still shares with them.
 bounded() {
   local secs="$1"; shift
   ( set -m
@@ -132,9 +138,26 @@ bounded() {
     set +m
     trap 'kill -KILL -- -"$w" 2>/dev/null; kill -TERM -- -"$pid" 2>/dev/null; wait "$pid" 2>/dev/null; trap - INT TERM; kill -INT $$' INT TERM
     wait "$pid" 2>/dev/null; rc=$?
-    kill -- -"$w" 2>/dev/null
+    kill -KILL -- -"$w" 2>/dev/null
     [ "$rc" -ge 128 ] && rc=124; exit "$rc" )
 }
+
+# #605: the early-return kill ends a watcher that ignores TERM, which stands in for one that lost
+# the TERM, and a catchable kill put back leaves it alive. This suite has no #402 rows, so it
+# carries its own scaffolding. B605 is this run's own duration, for #411's reason: parallel copies
+# must not count each other's watchers (10000000 + its PID, 8 digits up to a pid_max of 4194304).
+B605=$(( 10000000 + $$ ))
+stray_sleeps() { ps -A -o args= 2>/dev/null | grep -cx "sleep $1"; }
+# kill_group removes a survivor by its whole process group: a plain kill of its sleep lets a
+# TERM-immune watcher subshell resume and signal the command's old group.
+kill_group() { local p g; for p in $(ps -A -o pid=,args= 2>/dev/null | awk -v a="sleep $1" '{ p = $1; sub(/^[ \t]*[0-9]+[ \t]+/, ""); if ($0 == a) print p }'); do g=$(ps -o pgid= -p "$p" 2>/dev/null | tr -d ' '); [ -n "$g" ] && kill -KILL -- -"$g" 2>/dev/null; done; }
+bmut() {  # bmut <name> <awk program over declare -f bounded>: defines <name> as a mutated bounded
+  local src; src="$(declare -f bounded | awk "$2")"
+  [ "$src" != "$(declare -f bounded)" ] || { echo "bmut: $1 did not apply" >&2; return 1; }
+  eval "$(printf '%s\n' "$src" | sed "1s/^bounded /$1 /")"
+}
+# The two #605 rows themselves run near the end, before the ESCAPE_WATCHDOG_SECS section: they
+# take about 5 s, and that section's child runs must reach "== required and size ==" within 2 s.
 
 OUT=""; ERR=""; RC=0
 # Each run helper keeps only the LAST run's stderr in $W/err, so each also appends it to
@@ -2587,6 +2610,26 @@ for pat in ',,}' '^^}' 'readlink -f' 'mapfile' 'readarray' 'declare -A' 'local -
   grep -qF -- "$pat" <<< "$(code_)" && bad "avoids $pat" || ok "avoids $pat"
 done
 grep -q 'check-contributor-docs-version: [0-9]' "$SCRIPT" && ok "carries its version marker" || bad "carries its version marker"
+
+# ---------------------------------------------------------------- bounded watcher (#605)
+# The scaffolding (B605, stray_sleeps, kill_group, bmut) is defined after bounded, near the top.
+echo "== bounded watcher (#605) =="
+# The command sleeps 0.5 s so the watcher has set its trap before the early-return kill. The
+# catchable twin rewrites only the early-return line, matched in bash's `declare -f` rendering: the
+# INT/TERM trap line also holds `kill -KILL -- -"$w"`, as a substring.
+if bmut b_termimm '{ sub(/\( sleep "\$secs";/, "( trap \"\" TERM; sleep \"$secs\";") } 1'; then
+  b_termimm "$B605" sleep 0.5 >/dev/null 2>&1; sleep 2; s=$(stray_sleeps "$B605"); kill_group "$B605"
+  [ "$s" = 0 ] && ok "bounded: the early-return kill ends a watcher that ignores TERM (#605)" || bad "bounded: a TERM-immune watcher survived the early return ($s left) (#605)"
+  if bmut b_termcatch "$(printf '%s' '{ sub(/\( sleep "\$secs";/, "( trap \"\" TERM; sleep \"$secs\";") } /^ *kill -KILL -- -"\$w" 2> \/dev\/null;$/ { sub(/-KILL /, "") } 1')"; then
+    b_termcatch "$B605" sleep 0.5 >/dev/null 2>&1; sleep 2; s=$(stray_sleeps "$B605"); kill_group "$B605"
+    [ "$s" -ge 1 ] && ok "mutant: with a catchable early-return kill the TERM-immune watcher survives (#605)" || bad "mutant: the catchable-kill twin left no watcher (#605)"
+    [ "$(stray_sleeps "$B605")" = 0 ] && ok "and kill_group removes it by its process group (#605)" || bad "kill_group left the TERM-immune watcher alive (#605)"
+  else
+    bad "#605: the catchable-kill twin did not apply"
+  fi
+else
+  bad "#605: the TERM-immune twin did not apply"
+fi
 
 # ---------------------------------------------------------------- ESCAPE_WATCHDOG_SECS (#338)
 # Last on purpose: a child suite given a VALID value is cut off after 2 s, long before it reaches

@@ -1658,8 +1658,13 @@ bounded() {  # bounded <secs> <cmd...>: cmd in its own process group; 124 if the
   # ESCALATION (#402): a command that ignores or takes over SIGALRM (trap "" ALRM, its own alarm())
   # would run past the bound and hang the suite with no tally, so the watcher follows ALRM with
   # SIGKILL after a 3 s grace; such a survivor reads 137, which fails its row loudly. Once the
-  # command exits, `kill -- -"$w"` takes the watcher's group, its grace sleep included, so the
-  # KILL can never reach a recycled group. RESIDUALS: nothing can trap SIGKILL, so the grace is the
+  # command exits, `kill -KILL -- -"$w"` takes the watcher's group, its grace sleep included, so
+  # the escalation can never reach a recycled group. That kill is KILL, not TERM (#605): a plain
+  # TERM missed about 1 early return in 370 and the watcher then lived out its whole bound. The
+  # cause is a hypothesis, not established: the TERM lands in the watcher's freshly forked child
+  # before it execs `sleep`, is taken by bash's handler there and is lost at the exec; a signal
+  # that cannot be caught cannot be lost that way. The watcher's group holds only sleeps, so KILL
+  # skips no cleanup. RESIDUALS: nothing can trap SIGKILL, so the grace is the
   # only extra wall time; KILL skips the command's EXIT trap (test-check-contributor-docs.sh keeps
   # its own TERM-based copy for that reason, #261); and a command that forks a child into ANOTHER
   # process group escapes both signals, as it always did.
@@ -1669,7 +1674,7 @@ bounded() {  # bounded <secs> <cmd...>: cmd in its own process group; 124 if the
     ( sleep "$secs"; kill -s ALRM -- -"$pid" 2>/dev/null; sleep 3; kill -s KILL -- -"$pid" 2>/dev/null ) >/dev/null 2>&1 & w=$!
     set +m
     wait "$pid" 2>/dev/null; rc=$?
-    kill -- -"$w" 2>/dev/null
+    kill -KILL -- -"$w" 2>/dev/null
     [ "$rc" -eq 142 ] && rc=124; exit "$rc" )
 }
 # The watcher is spawned while set -m is still on, so it is its own group and the kill reaches its
@@ -1678,7 +1683,7 @@ bounded() {  # bounded <secs> <cmd...>: cmd in its own process group; 124 if the
 # COPIES (#261): this helper is defined three times. Here is the original; scripts/test-forge-lib.sh
 # carries the same body and the same notes; scripts/test-check-contributor-docs.sh is deliberately
 # divergent (plain TERM at the bound, no KILL escalation, an INT/TERM trap, every status >= 128
-# read as 124). A change to the signals, the watcher or these notes in one copy means checking the
+# read as 124), though its early-return watcher kill is KILL like this one's (#605). A change to the signals, the watcher or these notes in one copy means checking the
 # other two. NO LOCKSTEP GUARD AND NO SHARED HELPER, weighed in #261: the two matching bodies were
 # identical once comments are stripped when it was weighed, so a guard would have found nothing; a guard compares code
 # and cannot protect these notes, which are what failed to travel; a guard would need an exception
@@ -1740,12 +1745,33 @@ bmut() {  # bmut <name> <awk program over declare -f bounded>: defines <name> as
 T402="$(date +%s)"; bounded 1 bash -c 'trap "" ALRM; sleep 8' >/dev/null 2>&1; rc=$?; T402="$(( $(date +%s) - T402 ))"
 expect "bounded: a command that ignores SIGALRM is escalated to SIGKILL and reads 137 (#402)" 137 "$rc"
 [ "$T402" -le 10 ] && ok "and it is stopped within the bound plus the 3 s grace (${T402} s) (#402)" || bad "the SIGALRM-ignoring command ran ${T402} s, past the bound plus grace (#402)"
-bounded "$B402" true >/dev/null 2>&1
-# Poll up to 10 s for the watcher's sleep to go, rather than judging it after one fixed 1 s pause:
-# on a loaded machine the kill can land late, and a watcher that survives never goes (#417).
-for _ in $(seq 100); do [ "$(stray_sleeps "$B402")" = 0 ] && break; sleep 0.1; done
-expect "bounded: no watcher survives an early return (#402)" 0 "$(stray_sleeps "$B402")"
-kill_stray "$B402"
+# #605: a watcher that escapes the early-return kill never goes, so no wait (#402's fixed 1 s,
+# #417's 10 s poll) can fix this row, and one call rarely shows an escape that a plain TERM let
+# through about once in 370. The row makes 300 calls and reads the survivors at once and 2 s later.
+# kill_group removes a survivor by its whole process group: a plain kill of its sleep lets a
+# TERM-immune watcher subshell resume and signal the command's old group.
+kill_group() { local p g; for p in $(ps -A -o pid=,args= 2>/dev/null | awk -v a="sleep $1" '{ p = $1; sub(/^[ \t]*[0-9]+[ \t]+/, ""); if ($0 == a) print p }'); do g=$(ps -o pgid= -p "$p" 2>/dev/null | tr -d ' '); [ -n "$g" ] && kill -KILL -- -"$g" 2>/dev/null; done; }
+for _ in $(seq 300); do bounded "$B402" true >/dev/null 2>&1; done
+s="$(stray_sleeps "$B402")"; sleep 2
+expect "bounded: no watcher survives an early return (#402)" 0 "$s"
+expect "and none is left 2 s later (#605)" 0 "$(stray_sleeps "$B402")"
+kill_group "$B402"
+# #605, deterministic: a watcher that ignores TERM stands in for one that lost it. The command
+# sleeps 0.5 s so the watcher has set its trap before the early-return kill.
+if bmut b_termimm '{ sub(/\( sleep "\$secs";/, "( trap \"\" TERM; sleep \"$secs\";") } 1'; then
+  b_termimm "$B402" sleep 0.5 >/dev/null 2>&1; sleep 2
+  expect "bounded: the early-return kill ends a watcher that ignores TERM (#605)" 0 "$(stray_sleeps "$B402")"
+  kill_group "$B402"
+  if bmut b_termcatch "$(printf '%s' '{ sub(/\( sleep "\$secs";/, "( trap \"\" TERM; sleep \"$secs\";") } /^ *kill -KILL -- -"\$w" 2> \/dev\/null;$/ { sub(/-KILL /, "") } 1')"; then
+    b_termcatch "$B402" sleep 0.5 >/dev/null 2>&1; sleep 2; s="$(stray_sleeps "$B402")"; kill_group "$B402"
+    [ "$s" -ge 1 ] && ok "mutant: with a catchable early-return kill the TERM-immune watcher survives (#605)" || bad "mutant: the catchable-kill twin left no watcher (#605)"
+    [ "$(stray_sleeps "$B402")" = 0 ] && ok "and kill_group removes it by its process group (#605)" || bad "kill_group left the TERM-immune watcher alive (#605)"
+  else
+    bad "#605: the catchable-kill twin did not apply"
+  fi
+else
+  bad "#605: the TERM-immune twin did not apply"
+fi
 # #414: the escalation kill (rc not 137) is met by a b_noesc that fails before its command, so
 # b_kill classifies b_noesc first. The case sends its stderr to /dev/null and leaves no log, so the
 # classification is mutant_crash_reason_live on a build file written from `declare -f b_noesc`.
@@ -1765,7 +1791,7 @@ b_kill() {  # b_kill <name>: the escalation case on b_noesc, classified, then it
   if [ -n "$why" ]; then bad "mutant $1 crashed ($why)"; return; fi
   [ "$rc" != 137 ] && ok "mutant: without the KILL escalation the SIGALRM-ignoring command is not stopped (rc $rc) (#402)" || bad "mutant: the escalation mutant still read 137 (#402)"
 }
-if bmut b_noesc '{ sub(/kill -s KILL -- -"\$pid" 2> \/dev\/null/, "true") } 1' && bmut b_nowkill '!/kill -- -"\$w"/' \
+if bmut b_noesc '{ sub(/kill -s KILL -- -"\$pid" 2> \/dev\/null/, "true") } 1' && bmut b_nowkill '!/^ *kill -KILL -- -"\$w" 2> \/dev\/null;$/' \
    && bmut b_late 'index($0, "set +m;") { next } { print } index($0, "& pid=$!;") { print "    set +m;" }'; then
   b_kill b_noesc
   b_nowkill "$B402" true >/dev/null 2>&1; sleep 1; s="$(stray_sleeps "$B402")"; kill_stray "$B402"
