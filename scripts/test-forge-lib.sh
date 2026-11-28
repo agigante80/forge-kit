@@ -4902,12 +4902,11 @@ mkstub539() {   # <dir>: a marked private + public stub pair
 #!/usr/bin/env bash
 # check-@KIND@-leaks-version: 1
 f="${*: -1}"
-{ printf 'RUN @KIND@ argv:'; printf ' [%s]' "$@"; printf '\n'
-  printf 'ENV @KIND@ GH=%s GHT=%s FJ=%s MY=%s AF=%s\n' "${GH_TOKEN-U}" "${GITHUB_TOKEN-U}" "${FORGEJO_TOKEN-U}" "${MYTOK-U}" "${ALLOW_FILE-U}"
-  printf 'FILE @KIND@ %s\n' "$f"
-  printf 'SCRIPT @KIND@ %s\n' "$0"
-  printf 'LOC @KIND@ %s\n' "${LC_ALL-U}"
-} >> "${STUBLOG:-/dev/null}"
+# One printf for the whole run (#607): two concurrent runs share STUBLOG, and the seven writes this
+# used to make interleaved there (a RUN line split across another run's FILE line).
+printf -v argv ' [%s]' "$@"
+printf 'RUN @KIND@ argv:%s\nENV @KIND@ GH=%s GHT=%s FJ=%s MY=%s AF=%s\nFILE @KIND@ %s\nSCRIPT @KIND@ %s\nLOC @KIND@ %s\n' \
+  "$argv" "${GH_TOKEN-U}" "${GITHUB_TOKEN-U}" "${FORGEJO_TOKEN-U}" "${MYTOK-U}" "${ALLOW_FILE-U}" "$f" "$0" "${LC_ALL-U}" >> "${STUBLOG:-/dev/null}"
 [ -z "${STUBCOPY-}" ] || cp -- "$f" "$STUBCOPY.@KIND@"
 case "${STUBMODE-}" in exit2) exit 2 ;; exit127) exit 127 ;; hang) exec sleep 30 ;; slow) sleep 1 ;; esac
 n="$(grep -n -m1 '@MARK@' "$f" | cut -d: -f1)"
@@ -5129,12 +5128,28 @@ c539_inject() {   # shell metacharacters and a leading dash reach the scanner by
   [ "$R539RC" = 0 ] && [ "$(cat "$T/copy539.private")" = "$inj" ] && [ ! -e "$T/PWNED539" ] && [ ! -e "$T/PWNED539b" ] \
     && ! grep -q 'etc/passwd' "$T/stub539.log"
 }
+# #607: this row once failed in CI with `runs private 2 public 1, distinct private files 1, posts 2`.
+# The cause was the harness: the stub wrote each run's record to the shared STUBLOG in seven writes,
+# so two concurrent runs interleaved them. The real row reproduced the CI text at attempt 19 of 150,
+# and its log held a RUN private line split by the other run's ENV line and both RUN public lines
+# fused into one, while the two private FILE paths differed. 400 stress pairs of the old stub: 186
+# damaged logs; of the one-write stub: none. The stub now writes once, and the row also requires the
+# log's twenty lines (two calls, two scanners, five records each) to be whole, so a damaged log reads
+# as damage and only a real shared file reads `distinct private files 1` (c539_shared_file below).
 c539_concurrent() {   # each call's own rc (a bare `wait` always returns 0); on failure the stub counts go to stderr
   r539 "$RS539" "$L539" 'forge_issue_comment 5 a & p1=$!; forge_issue_comment 6 b & p2=$!; wait "$p1" || exit 41; wait "$p2" || exit 42' "$G539" STUBMODE=slow
-  [ "$R539RC" = 0 ] && [ "$(grep '^FILE private ' "$T/stub539.log" | sort -u | wc -l)" = 2 ] && return 0
-  printf 'runs private %s public %s, distinct private files %s, posts %s\n' "$(grep -c '^RUN private' "$T/stub539.log")" \
-    "$(grep -c '^RUN public' "$T/stub539.log")" "$(grep '^FILE private ' "$T/stub539.log" | sort -u | wc -l)" "$(reqs539 POST)" >> "$T/e539"
+  local whole; whole="$(grep -cE '^(RUN|ENV|FILE|SCRIPT|LOC) (private|public) ' "$T/stub539.log")"
+  [ "$R539RC" = 0 ] && [ "$whole" = 20 ] && [ "$(wc -l < "$T/stub539.log" | tr -d ' ')" = 20 ] \
+    && [ "$(grep '^FILE private ' "$T/stub539.log" | sort -u | wc -l)" = 2 ] && return 0
+  printf 'runs private %s public %s, distinct private files %s, posts %s, whole lines %s of %s\n' "$(grep -c '^RUN private' "$T/stub539.log")" \
+    "$(grep -c '^RUN public' "$T/stub539.log")" "$(grep '^FILE private ' "$T/stub539.log" | sort -u | wc -l)" "$(reqs539 POST)" \
+    "$whole" "$(wc -l < "$T/stub539.log" | tr -d ' ')" >> "$T/e539"
   return 1
+}
+c539_shared_file() {   # for the shared-file mutant only: 0 (survived) unless the row caught a REAL shared file, 1 then
+  if c539_concurrent; then return 0; fi
+  grep -q 'distinct private files 1,' "$T/e539" && return 1
+  return 0
 }
 c539_rel_cd() {   # load by a relative path in A, cd into B (sentinel + marked stubs in scripts/): B's stubs never run
   local a="$T/relA539" b="$T/relB539"; mkdir -p "$a/scripts"; cp "$L539" "$a/scripts/forge-lib.sh"
@@ -5194,7 +5209,17 @@ c539_big_trapped() {   # every field skipped under a caller EXIT trap: the temp 
   r539 "$RS539" "$L539" 'trap ": caller" EXIT; b="$(head -c 1048577 /dev/zero | tr "\0" a)"; forge_issue_comment 5 "$b"' "$G539"
   [ "$R539RC" = 0 ] && [ "$(runs539)" = 0 ] && [ -z "$(ls -A "$T/tmp" 2>&1)" ]
 }
-row539() { if "$2"; then ok "$1"; else bad "$1 (rc $R539RC, stderr: $(head -c 300 "$T/e539" 2>/dev/null | tr '\n' '|'))"; fi; }
+# #607: a failing row also shows the whole stub log, uncut, so the next flake is read and not rerun.
+# A mutant never reaches it: mut539 calls the row function directly, not through row539.
+dump539() { { printf '  stub539.log of the failing row:\n'; cat "$T/stub539.log" 2>/dev/null; } >&2; }
+row539() { if "$2"; then ok "$1"; else bad "$1 (rc $R539RC, stderr: $(head -c 300 "$T/e539" 2>/dev/null | tr '\n' '|'))"; dump539; fi; }
+k607="$(for i607 in 1 2 3 4 5 6 7 8 9 10; do printf 'FILE private /x/%s.txt\n' "$i607"; done)"
+printf '%s\n' "$k607" > "$T/stub539.log"
+expect "#607: dump539 writes the whole stub log, uncut" "$(printf '  stub539.log of the failing row:\n%s' "$k607")" "$(dump539 2>&1 >/dev/null)"
+# ok and bad shadowed in a subshell, so this suite's counters and its rows record stay untouched
+expect "#607: a passing #539 row writes nothing to stderr" "" "$( ( ok() { :; }; bad() { printf 'FAIL: %s\n' "$1" >&2; }; row539 probe true ) 2>&1 >/dev/null)"
+o607="$( ( ok() { :; }; bad() { printf 'FAIL: %s\n' "$1" >&2; }; R539RC=1; row539 probe false ) 2>&1 >/dev/null)"
+expect "#607: a failing #539 row writes the stub log after its FAIL line" "$k607" "$(printf '%s\n' "$o607" | sed -n '/^FAIL: probe/,$p' | sed '1,2d')"
 
 row539 "#539: a clean comment is sent once, silently, after both scanners ran" c539_clean_comment
 row539 "#539: a comment naming a listed name is refused 110, nothing sent, the name not echoed" w539_comment
@@ -5347,6 +5372,13 @@ mut539 'the region scan placed after its dry-run guard' c539_dry_region_leak \
   tmp="$_FORGE_TMPDIR/region.$$"'
 mut539 'the plugin-cache tie-break reversed' c539_home_tie '[[ "$cand" > "$best" ]]' '[[ "$cand" < "$best" ]]'   # reversed, not dropped: find's order is the filesystem's, so a dropped tie-break could pass by luck
 mut539 'an all-skipped scan keeps its directory' c539_big_trapped '  [ "${#files[@]}" -gt 0 ] || _forge_tmp_done ""' '  :'
+# #607: both calls write one absolute path. The mktemp AND the .txt rename are replaced, because with
+# the rename left in, the two calls race on it and the mutant can survive. The path is expanded HERE
+# (double quotes): T is not exported to the library's shell, so a literal $T would read empty there.
+mut539 'both calls write one absolute path' c539_shared_file \
+  'mktemp "$_FORGE_TMPDIR/leak.XXXXXX"' "echo \"$T/m539/shared.txt\"" \
+  'if mv -- "$f" "$f.txt" 2>/dev/null; then f="$f.txt"; fi' ':'
+rm -f "$T/m539/shared.txt"
 rm -rf "$T"/tmp/tmp.*   # the directory that mutant leaves by design, so the leftover row below still means something
 mut539 'the size cap removed' c539_big '-gt 1048576 ]' '-gt 99999999999 ]'
 # each call site removed in turn (the Nth scan call in file order)
