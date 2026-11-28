@@ -26,7 +26,8 @@ reviews:
   auto_apply_labels: false
   auto_assign_reviewers: false
 
-  # One source of rules: the app already reads AGENTS.md and CLAUDE.md (knowledge_base below).
+  # No rules written here: the app reads its default guideline files, AGENTS.md and CLAUDE.md
+  # among them, plus any knowledge_base.code_guidelines.filePatterns (knowledge_base below).
   path_instructions: []
 
   auto_review:
@@ -34,6 +35,10 @@ reviews:
     # Without this only the default branch is reviewed. Each entry is read as a regex.
     base_branches:
       - "<integration-branch>"
+    # One outside review per pull request (independent-reviewer contract, item 3): with this
+    # off, a push to an open pull request starts no automatic review. A `@coderabbitai review`
+    # comment still runs one. The vendor default is true, so the checker requires the key.
+    auto_incremental_review: false
     # Bot accounts only, by exact login. A person listed here silently loses their review.
     ignore_usernames:
       - "dependabot[bot]"

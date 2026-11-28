@@ -26,7 +26,8 @@ reviews:
   auto_apply_labels: false
   auto_assign_reviewers: false
 
-  # One source of rules: the app already reads AGENTS.md and CLAUDE.md (knowledge_base below).
+  # No rules written here: the app reads its default guideline files, AGENTS.md and CLAUDE.md
+  # among them, plus any knowledge_base.code_guidelines.filePatterns (knowledge_base below).
   path_instructions: []
 
   auto_review:
@@ -37,8 +38,8 @@ reviews:
       - "main"
       - "develop"
     # One outside round (independent-reviewer contract, item 3): a fix pushed to an open pull
-    # request is never sent back for a second review. The vendor default is true. The checker
-    # does not pin this key, so nothing fails if it is removed.
+    # request starts no automatic review. The vendor default is true, so the checker requires
+    # the key.
     auto_incremental_review: false
     # Bot accounts only, by exact login. A person listed here silently loses their review.
     ignore_usernames:

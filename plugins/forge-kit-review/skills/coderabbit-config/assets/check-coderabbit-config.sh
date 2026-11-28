@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# check-coderabbit-config-version: 6
+# check-coderabbit-config-version: 7
 # check-coderabbit-config.sh: fail when a .coderabbit.yaml lets the reviewer do more than advise (#598).
 #
 # The CodeRabbit pull request app is installed with write access, and several of its features are
@@ -53,7 +53,8 @@
 #                         every custom check a mapping
 #   3. scope              base_branches REQUIRED, a non-empty list without the template
 #                         placeholder; every ignore_usernames entry ends in [bot] or was allowed;
-#                         drafts not true
+#                         drafts not true; auto_incremental_review REQUIRED false (vendor default
+#                         true: every push to an open pull request is reviewed again)
 #   4. quiet              labels, reviewers, issue enrichment and labeling not true;
 #                         issue_enrichment.planning.enabled, its auto_planning.enabled and
 #                         chat.auto_reply REQUIRED false (their vendor default is true)
@@ -268,6 +269,7 @@ req_false(["reviews","fail_commit_status"]),
          | "reviews.auto_review.ignore_usernames: \(show) does not end in [bot] and was not passed with --allow-ignored; whoever is listed loses their review"
     end ),
 opt_false(["reviews","auto_review","drafts"]),
+req_false(["reviews","auto_review","auto_incremental_review"]),
 
 opt_false(["reviews","auto_apply_labels"]),
 opt_false(["reviews","auto_assign_reviewers"]),
@@ -304,6 +306,7 @@ pinned='
   ["reviews","auto_review","base_branches"],
   ["reviews","auto_review","ignore_usernames"],
   ["reviews","auto_review","drafts"],
+  ["reviews","auto_review","auto_incremental_review"],
   ["reviews","auto_apply_labels"],
   ["reviews","auto_assign_reviewers"],
   ["reviews","path_instructions"],

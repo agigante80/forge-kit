@@ -34,7 +34,7 @@ GOOD='{
     "fail_commit_status": false,
     "auto_approvals": {"enabled": false, "allow_author_approval": false},
     "auto_apply_labels": false, "auto_assign_reviewers": false, "path_instructions": [],
-    "auto_review": {"drafts": false, "base_branches": ["develop"], "ignore_usernames": ["dependabot[bot]"]},
+    "auto_review": {"drafts": false, "auto_incremental_review": false, "base_branches": ["develop"], "ignore_usernames": ["dependabot[bot]"]},
     "finishing_touches": {
       "unit_tests": {"enabled": false}, "simplify": {"enabled": false},
       "autofix": {"enabled": false}, "fix_ci": {"enabled": false}, "resolve_merge_conflict": {"enabled": false},
@@ -78,6 +78,7 @@ contains "<integration-branch>" "$err" "it names the placeholder"
 expect "the placeholder is its only finding" 1 "$(grep -c . <<< "$err")"
 sed 's/<integration-branch>/develop/' "$TPL" > "$C"; run --branch develop
 expect "the template with the branch filled exits 0" 0 "$rc"
+if grep -q '^ *auto_incremental_review: false' "$TPL"; then ok "the template turns incremental review off (#606)"; else bad "the template turns incremental review off (#606)"; fi
 if grep -q "$(printf '\t')" "$TPL"; then bad "the template holds a tab"; else ok "the template holds no tab"; fi
 if grep -q "^ *overrides:" "$TPL"; then bad "the template writes an overrides key"; else ok "the template writes no overrides key (#600)"; fi
 
@@ -195,6 +196,19 @@ holds "ignore_usernames absent" 'del(.reviews.auto_review.ignore_usernames)'
 holds "ignore_usernames empty" '.reviews.auto_review.ignore_usernames = []'
 breaks "drafts reviewed" '.reviews.auto_review.drafts = true' "reviews.auto_review.drafts: is true"
 holds "drafts absent" 'del(.reviews.auto_review.drafts)'
+# One outside review per pull request (#606): absent is the vendor default, which is on.
+breaks "incremental review not written" 'del(.reviews.auto_review.auto_incremental_review)' "reviews.auto_review.auto_incremental_review: missing, and it must be false"
+breaks "incremental review on" '.reviews.auto_review.auto_incremental_review = true' "reviews.auto_review.auto_incremental_review: is true, and it must be false"
+breaks "a bare incremental review" '.reviews.auto_review.auto_incremental_review = null' "reviews.auto_review.auto_incremental_review: missing, and it must be false"
+breaks "incremental review as a string" '.reviews.auto_review.auto_incremental_review = "false"' 'reviews.auto_review.auto_incremental_review: is "false", and it must be false'
+mut '.reviews.auto_review = 7'; run
+expect "auto_review as a number exits 1" 1 "$rc"
+expect "and is three lines (#606)" 3 "$(grep -c . <<< "$err")"
+expect "it names the parent once" 1 "$(grep -cF "reviews.auto_review: is 7, and it must be a mapping" <<< "$err")"
+contains "reviews.auto_review.base_branches: missing, so only the default branch is reviewed" "$err" "it reports base_branches missing"
+contains "reviews.auto_review.auto_incremental_review: missing, and it must be false" "$err" "it reports incremental review missing"
+# filePatterns stays unpinned (#606): the vendor adds it to about sixteen default guideline files.
+holds "a project rule file in filePatterns" '.knowledge_base.code_guidelines.filePatterns = ["docs/coding-standards.md"]'
 
 echo "group 4: quiet"
 for k in reviews.auto_apply_labels reviews.auto_assign_reviewers issue_enrichment.auto_enrich.enabled issue_enrichment.labeling.auto_apply_labels; do
@@ -289,7 +303,7 @@ expect "and are four lines" 4 "$(grep -c . <<< "$err")"
 expect "each line opens with the file" 4 "$(grep -c "^$C: " <<< "$err")"
 printf '{}\n' > "$C"; run
 expect "an empty mapping exits 1" 1 "$rc"
-expect "and reports the fourteen required keys" 14 "$(grep -c . <<< "$err")"
+expect "and reports the fifteen required keys" 15 "$(grep -c . <<< "$err")"
 
 echo "what it cannot read"
 printf 'reviews: [\n' > "$C"; run
@@ -409,7 +423,7 @@ def md: {type: "object", properties: {mode: {type: "string"}}};
     auto_approvals: {properties: {enabled: {}, allow_author_approval: {}, approve_on_skipped_review: {}, overrides: {type: "array", items: en}}},
     pre_merge_checks: {properties: {docstrings: md, title: md, description: md, issue_assessment: md,
       custom_checks: {type: "array", items: md}}},
-    auto_review: {properties: {drafts: {}, base_branches: {}, ignore_usernames: {}}},
+    auto_review: {properties: {drafts: {}, auto_incremental_review: {}, base_branches: {}, ignore_usernames: {}}},
     finishing_touches: {properties: {docstrings: en, unit_tests: en, simplify: en, autofix: en, fix_ci: en,
       resolve_merge_conflict: en, custom: {}}}}},
   issue_enrichment: {properties: {auto_enrich: en, labeling: {properties: {auto_apply_labels: {}}},
@@ -436,7 +450,8 @@ sch 'del(.properties.reviews.properties.auto_approvals.properties.overrides.item
 expect "a schema whose override entry lost enabled exits 1" 1 "$rc"
 contains "reviews.auto_approvals.overrides[].enabled" "$err" "it names the override item key"
 for d in '.properties.early_access:early_access' '.properties.reviews.properties.review_info:reviews.review_info' \
-         '.properties.reviews.properties.auto_approvals.properties.approve_on_skipped_review:reviews.auto_approvals.approve_on_skipped_review'; do
+         '.properties.reviews.properties.auto_approvals.properties.approve_on_skipped_review:reviews.auto_approvals.approve_on_skipped_review' \
+         '.properties.reviews.properties.auto_review.properties.auto_incremental_review:reviews.auto_review.auto_incremental_review'; do
   sch "del(${d%%:*})"; run --schema "$S"
   expect "a schema without ${d##*:} exits 1" 1 "$rc"
   contains "$S: ${d##*:}: the vendor schema no longer defines" "$err" "it names ${d##*:}"
@@ -450,7 +465,7 @@ sch 'del(.properties.reviews.properties.request_changes_workflow)'; run --schema
 expect "a deprecated alias leaving the schema is not drift" 0 "$rc"
 printf '{}\n' > "$S"; run --schema "$S"
 expect "an empty schema exits 1" 1 "$rc"
-expect "and names all thirty-one pinned keys" 31 "$(grep -c 'schema no longer defines' <<< "$err")"
+expect "and names all thirty-two pinned keys" 32 "$(grep -c 'schema no longer defines' <<< "$err")"
 sch 'del(.properties.chat)'; mut '.reviews.fail_commit_status = true'; run --schema "$S"
 expect "a broken pin and a drifted key exit 1" 1 "$rc"
 expect "and are two lines" 2 "$(grep -c . <<< "$err")"

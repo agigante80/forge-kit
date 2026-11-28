@@ -8,7 +8,7 @@ description: |
   check-coderabbit-config.sh reports a finding.
 ---
 
-<!-- coderabbit-config-version: 6 -->
+<!-- coderabbit-config-version: 7 -->
 
 # CodeRabbit config
 
@@ -157,6 +157,7 @@ only `true` and `false` are booleans, so `enabled: no` fails its pin. Write `fal
 | Scope | `reviews.auto_review.base_branches` | present, a non-empty list, the placeholder replaced, one entry matching `--branch` when given |
 | | `reviews.auto_review.ignore_usernames` | every entry ends in `[bot]` or was passed with `--allow-ignored` |
 | | `reviews.auto_review.drafts` | false or absent |
+| | `reviews.auto_review.auto_incremental_review` | present and false |
 | Quiet | `reviews.auto_apply_labels`, `reviews.auto_assign_reviewers`, `issue_enrichment.auto_enrich.enabled`, `issue_enrichment.labeling.auto_apply_labels` | false or absent |
 | | `issue_enrichment.planning.enabled`, `issue_enrichment.planning.auto_planning.enabled`, `chat.auto_reply` | present and false |
 | One source of rules | `reviews.path_instructions` | empty or absent |
@@ -177,11 +178,24 @@ gets no approval (vendor command reference, read 2026-11-27). The vendor says ea
 request an entry with neither was reported as a validation error; nobody here has reproduced it.
 The template shipped such an entry before `coderabbit-config-version: 4`; a config copied from it
 must drop the entry. `version: 3` selects a different vendor schema these pins were not read
-from, so it fails. The last group keeps the project's own `AGENTS.md` and `CLAUDE.md` as the one place the FILE
-takes review rules from; the app reads them through `code_guidelines`.
+from, so it fails. The last group keeps review rules out of the FILE itself: the app reads its own
+default guideline files (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `GEMINI.md` and more) plus any
+`knowledge_base.code_guidelines.filePatterns`, which adds to those defaults and never narrows them, so
+it is not pinned and a project may list its `docs/coding-standards.md` there.
+
+`auto_incremental_review` is the key that keeps the app to one review per pull request, as the
+`independent-reviewer` contract's item 3 requires (the vendor default is true: every push to an
+open pull request is reviewed again). It stops only the automatic review of a push: a
+`@coderabbitai review` comment still runs one, and the vendor may still weigh a later push
+against its earlier findings when one runs. A project that wants re-review edits its copy of the
+checker and says why, as for any pin. The V3 schema names the key `incremental_review`.
+`chat.allow_non_org_members` is not pinned: it does nothing outside a repository an organization
+owns, and what it leaves open there (an outsider asking for a review or adding learnings) is
+advisory output, never a commit, an approval or a status.
 
 The pin list was read from the vendor's schema on 2026-11-26, and three keys were added from it
-on 2026-11-27 (`early_access`, `review_info`, `approve_on_skipped_review`). A project that loosens a pin on
+on 2026-11-27 (`early_access`, `review_info`, `approve_on_skipped_review`) and one on 2026-11-28
+(`auto_incremental_review`, from the V2 schema). A project that loosens a pin on
 purpose edits its copy of the checker and says why in the config, so the next reader finds the
 decision next to the key.
 
