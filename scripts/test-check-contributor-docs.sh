@@ -2614,16 +2614,21 @@ grep -q 'check-contributor-docs-version: [0-9]' "$SCRIPT" && ok "carries its ver
 # ---------------------------------------------------------------- bounded watcher (#605)
 # The scaffolding (B605, stray_sleeps, kill_group, bmut) is defined after bounded, near the top.
 echo "== bounded watcher (#605) =="
-# The command sleeps 0.5 s so the watcher has set its trap before the early-return kill. The
-# catchable twin rewrites only the early-return line, matched in bash's `declare -f` rendering: the
+# The catchable twin rewrites only the early-return line, matched in bash's `declare -f` rendering: the
 # INT/TERM trap line also holds `kill -KILL -- -"$w"`, as a substring.
-if bmut b_termimm '{ sub(/\( sleep "\$secs";/, "( trap \"\" TERM; sleep \"$secs\";") } 1'; then
-  b_termimm "$B605" sleep 0.5 >/dev/null 2>&1; sleep 2; s=$(stray_sleeps "$B605"); kill_group "$B605"
+# The twin's watcher creates $RDY605 once its TERM trap is set, and the command (wait_ready)
+# returns only then, so the early-return kill never reaches a watcher still without its trap
+# (CodeRabbit on #610). sleeps_gone polls up to 5 s, because a KILL is delivered asynchronously.
+RDY605="$W/rdy605"
+wait_ready() { local _; for _ in $(seq 100); do [ -e "$RDY605" ] && return 0; sleep 0.05; done; return 1; }
+sleeps_gone() { local _; for _ in $(seq 50); do [ "$(stray_sleeps "$1")" = 0 ] && return 0; sleep 0.1; done; return 1; }
+if bmut b_termimm '{ sub(/\( sleep "\$secs";/, "( trap \"\" TERM; : > \"$RDY605\"; sleep \"$secs\";") } 1'; then
+  rm -f "$RDY605"; b_termimm "$B605" wait_ready >/dev/null 2>&1; sleep 2; s=$(stray_sleeps "$B605"); kill_group "$B605"
   [ "$s" = 0 ] && ok "bounded: the early-return kill ends a watcher that ignores TERM (#605)" || bad "bounded: a TERM-immune watcher survived the early return ($s left) (#605)"
-  if bmut b_termcatch "$(printf '%s' '{ sub(/\( sleep "\$secs";/, "( trap \"\" TERM; sleep \"$secs\";") } /^ *kill -KILL -- -"\$w" 2> \/dev\/null;$/ { sub(/-KILL /, "") } 1')"; then
-    b_termcatch "$B605" sleep 0.5 >/dev/null 2>&1; sleep 2; s=$(stray_sleeps "$B605"); kill_group "$B605"
+  if bmut b_termcatch "$(printf '%s' '{ sub(/\( sleep "\$secs";/, "( trap \"\" TERM; : > \"$RDY605\"; sleep \"$secs\";") } /^ *kill -KILL -- -"\$w" 2> \/dev\/null;$/ { sub(/-KILL /, "") } 1')"; then
+    rm -f "$RDY605"; b_termcatch "$B605" wait_ready >/dev/null 2>&1; sleep 2; s=$(stray_sleeps "$B605"); kill_group "$B605"
     [ "$s" -ge 1 ] && ok "mutant: with a catchable early-return kill the TERM-immune watcher survives (#605)" || bad "mutant: the catchable-kill twin left no watcher (#605)"
-    [ "$(stray_sleeps "$B605")" = 0 ] && ok "and kill_group removes it by its process group (#605)" || bad "kill_group left the TERM-immune watcher alive (#605)"
+    sleeps_gone "$B605" && ok "and kill_group removes it by its process group (#605)" || bad "kill_group left the TERM-immune watcher alive (#605)"
   else
     bad "#605: the catchable-kill twin did not apply"
   fi
