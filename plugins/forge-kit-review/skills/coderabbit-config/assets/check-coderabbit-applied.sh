@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# check-coderabbit-applied-version: 2
+# check-coderabbit-applied-version: 3
 # check-coderabbit-applied.sh: did the CodeRabbit app apply .coderabbit.yaml on this pull request (#612)?
 #
 # check-coderabbit-config.sh reads the file. This script reads what the app says it applied: the
@@ -38,7 +38,8 @@
 #   - in each text, fields are read only inside its one Run configuration section (its <summary>
 #     line to the next </details>), after every HTML comment is removed from the whole body. Bot
 #     text that echoes the diff can carry a forged `- **File**:` line elsewhere; two sections in one
-#     text, or a field repeated inside it, fails closed.
+#     text, or a field repeated inside it, fails closed. Headers are counted with comments left in
+#     too, and a comment covering one (an unclosed <!-- in echoed text) fails closed.
 #   - Layers must read exactly `Repository YAML` (observed 2026-11-29 on three pull requests). The
 #     vendor page's `Path: <file>` form was never seen on a real review, so it fails closed.
 #
@@ -102,16 +103,20 @@ def rawlines: (.body // "") | gsub("<!--[\\s\\S]*?-->"; "") | split("\n")
 def untag: gsub("</?[A-Za-z][A-Za-z0-9]*(\\s[^>]*)?/?>"; "") | sub("^\\s+"; "");
 # Fields are read only inside the Run configuration section: from its <summary> line to the next
 # </details>. Text elsewhere in the body (a summary of the diff, say) can never supply one.
+def is_head: test("<summary[\\s>]") and test("Run configuration\\s*(</[A-Za-z]+>\\s*)*</summary>");
 def section: . as $l
-  | [ range(0; $l | length) | select($l[.] | test("<summary[\\s>]") and test("Run configuration\\s*(</[A-Za-z]+>\\s*)*</summary>")) ] as $st
+  | [ range(0; $l | length) | select($l[.] | is_head) ] as $st
   | { n: ($st | length),
       lines: (if ($st | length) != 1 then [] else
                 ($l[($st[0] + 1):]) as $rest
                 | ([ $rest[] | test("</details>") ] | index(true)) as $e
                 | (if $e == null then $rest else $rest[:$e] end) | map(untag) end) };
 def fields($n): [ .[] | select(startswith("- **\($n)**:")) | sub("^- \\*\\*\($n)\\*\\*:\\s*"; "") ];
+# The header is also counted with comments left in: a comment that swallows the real section (an
+# unclosed <!-- in echoed text, say) leaves a different count, and any count but 1 fails closed.
 def parse: (rawlines | section) as $sec | $sec.lines as $l
-  | { blocks: $sec.n,
+  | ([ (.body // "") | split("\n")[] | select(is_head) ] | length) as $raw
+  | { blocks: ([$sec.n, $raw] | max), comment_split: ($raw != $sec.n),
       dups: [ "File", "Commit", "Layers" | . as $nm | select(($l | fields($nm) | length) > 1) ],
       file: ($l | fields("File") | first), commit: ($l | fields("Commit") | first),
       layers: ($l | fields("Layers") | first),
@@ -132,7 +137,8 @@ def parse: (rawlines | section) as $sec | $sec.lines as $l
     | if $s == null then "F\tno Run configuration block: no CodeRabbit review or Walkthrough summary holds one"
       else
         ( [ ($s.body // ""), ($walk.body // "") ] | any(.[]; test("has a parsing error")) ) as $perr
-        | ( (if $s.blocks > 1 then "F\tRun configuration: the \($s.where) holds \($s.blocks) blocks, so none is trusted" else empty end),
+        | ( (if $s.comment_split then "F\tRun configuration: an HTML comment covers a Run configuration header in the \($s.where), so none is trusted" else empty end),
+            (if $s.blocks > 1 then "F\tRun configuration: the \($s.where) holds \($s.blocks) blocks, so none is trusted" else empty end),
             ($s.dups[] | "F\t\(.): the line appears more than once in the \($s.where) block, so it is not trusted"),
             (if $s.file == null then "F\tFile: the line is missing"
              elif $s.file_name != $file then "F\tFile: the \($s.where) names \($s.file_name | clean | tojson), not \($file)" else empty end),

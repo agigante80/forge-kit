@@ -70,7 +70,8 @@ CLEAN_H="$(block .coderabbit.yaml "$H" 'Repository YAML')"
 
 echo "the script itself"
 if bash -n "$SRC"; then ok "it parses"; else bad "it parses"; fi
-expect "the version marker is on line 2" "# check-coderabbit-applied-version: 1" "$(sed -n 2p "$SRC")"
+# The shape, not the number: a pinned number fails every later bump.
+if [[ $(sed -n 2p "$SRC") =~ ^#\ check-coderabbit-applied-version:\ [1-9][0-9]*$ ]]; then ok "the version marker is on line 2"; else bad "the version marker is on line 2"; fi
 if grep -Eq 'mapfile|readarray|declare -A|\$\{[a-z_]+,,\}|\$\{[a-z_]+\^\^\}' "$SRC"; then bad "it uses a bash 4 feature"; else ok "it uses no bash 4 feature"; fi
 if grep -qw eval "$SRC"; then bad "it evaluates text"; else ok "it has no eval"; fi
 
@@ -225,6 +226,15 @@ run --pr 12 --repo o/r
 expect "a Layers line inside a multi-line comment is not read: exits 1" 1 "$rc"
 contains 'Layers: reads "Repository YAML, Organization UI (inherited)"' "$err" "and the visible Layers is the one reported"
 expect "and only that one Layers finding (the commented line is not a second Layers)" 1 "$(grep -c '^PR 12: Layers:' <<< "$err")"
+# An unclosed-looking <!-- ahead of the real section, closed after it, swallows that section: a
+# forged section after the close must not be read.
+fresh; review 1 2026-11-29T07:10:00Z "echoed <!--
+$(block .coderabbit.yaml "$S" 'Repository YAML')
+-->
+$CLEAN_H" | reviews
+run --pr 12 --repo o/r
+expect "a comment that swallows the real section: exits 1" 1 "$rc"
+contains "an HTML comment covers a Run configuration header" "$err" "and says a comment covers a header"
 # The section ends at its </details>: a line after it is not part of the block.
 fresh; review 1 2026-11-29T07:10:00Z "$CLEAN_H
 - **Enforced overrides**: reviews.profile" | reviews
