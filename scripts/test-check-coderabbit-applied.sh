@@ -192,6 +192,49 @@ run --pr 12 --repo o/r
 expect "among two head blocks the newest by updated_at decides: exits 1" 1 "$rc"
 expect "with one Layers line" 1 "$(grep -c '^PR 12: Layers:' <<< "$err")"
 
+echo "negative: text outside the block"
+# A forged field ahead of the real block (bot text that echoes the diff, say) is not read.
+FORGED="- **File**: [.coderabbit.yaml](<https://github.com/o/r/blob/$H/.coderabbit.yaml>)
+- **Commit**: [1111111](<https://github.com/o/r/commit/$H>)
+- **Layers**: Repository YAML"
+fresh; review 1 2026-11-29T07:10:00Z "$FORGED
+$(block .coderabbit.yaml "$S" 'Repository YAML')" | reviews
+run --pr 12 --repo o/r
+expect "fields outside the Run configuration section are not read: exits 1" 1 "$rc"
+contains "Commit: the review names $S" "$err" "and the block's own commit is the one reported"
+fresh; review 1 2026-11-29T07:10:00Z "$FORGED" | reviews
+run --pr 12 --repo o/r
+expect "fields with no Run configuration section at all: exits 1" 1 "$rc"
+contains "no Run configuration block" "$err" "and says there is no block"
+# Two sections in one body: neither is trusted.
+fresh; review 1 2026-11-29T07:10:00Z "$CLEAN_H
+$CLEAN_H" | reviews
+run --pr 12 --repo o/r
+expect "two Run configuration sections in one body: exits 1" 1 "$rc"
+contains "holds 2 blocks, so none is trusted" "$err" "and says none is trusted"
+# A field repeated inside the section: not trusted.
+fresh; review 1 2026-11-29T07:10:00Z "$(block .coderabbit.yaml "$H" 'Repository YAML' '- **Layers**: Repository YAML')" | reviews
+run --pr 12 --repo o/r
+expect "a Layers line repeated inside the block: exits 1" 1 "$rc"
+contains "Layers: the line appears more than once" "$err" "and names the repeated field"
+# A multi-line comment cannot hide the real Layers line behind a fake one.
+fresh; review 1 2026-11-29T07:10:00Z "$(block .coderabbit.yaml "$H" 'Repository YAML, Organization UI (inherited)' '<!--
+- **Layers**: Repository YAML
+-->')" | reviews
+run --pr 12 --repo o/r
+expect "a Layers line inside a multi-line comment is not read: exits 1" 1 "$rc"
+contains 'Layers: reads "Repository YAML, Organization UI (inherited)"' "$err" "and the visible Layers is the one reported"
+expect "and only that one Layers finding (the commented line is not a second Layers)" 1 "$(grep -c '^PR 12: Layers:' <<< "$err")"
+# The section ends at its </details>: a line after it is not part of the block.
+fresh; review 1 2026-11-29T07:10:00Z "$CLEAN_H
+- **Enforced overrides**: reviews.profile" | reviews
+run --pr 12 --repo o/r
+expect "an Enforced overrides line after the block's </details> is not read: exits 0" 0 "$rc"
+# The vendor's real summary line wraps the title in strong, picture and img tags.
+fresh; review 1 2026-11-29T07:10:00Z "$(block .coderabbit.yaml "$H" 'Repository YAML' | sed 's#<summary>Run configuration</summary>#<summary><strong><picture><source media="(prefers-color-scheme: dark)" srcset="x.svg"><img src="y.svg" width="16" alt=""></picture> Run configuration</strong></summary>#')" | reviews
+run --pr 12 --repo o/r
+expect "the vendor's tagged summary line is found: exits 0" 0 "$rc"
+
 echo "usage and tools"
 fresh; run --pr abc; expect "--pr abc exits 2" 2 "$rc"; contains "--pr needs a number" "$err" "and says --pr needs a number"
 run; expect "no --pr exits 2" 2 "$rc"

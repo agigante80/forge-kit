@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# check-coderabbit-applied-version: 1
+# check-coderabbit-applied-version: 2
 # check-coderabbit-applied.sh: did the CodeRabbit app apply .coderabbit.yaml on this pull request (#612)?
 #
 # check-coderabbit-config.sh reads the file. This script reads what the app says it applied: the
@@ -35,6 +35,10 @@
 #     else the newest holding a block, reported as the Commit finding. With incremental review off,
 #     the review's block names the first commit and the Walkthrough's follows the head (observed
 #     2026-11-29), so after a fix push it is the Walkthrough that passes.
+#   - in each text, fields are read only inside its one Run configuration section (its <summary>
+#     line to the next </details>), after every HTML comment is removed from the whole body. Bot
+#     text that echoes the diff can carry a forged `- **File**:` line elsewhere; two sections in one
+#     text, or a field repeated inside it, fails closed.
 #   - Layers must read exactly `Repository YAML` (observed 2026-11-29 on three pull requests). The
 #     vendor page's `Path: <file>` form was never seen on a real review, so it fails closed.
 #
@@ -89,15 +93,30 @@ reviews=$(gh api --paginate "repos/$repo/pulls/$pr/reviews?per_page=100" 2>/dev/
 prog='
 def bot: (.user.login? == $bot) and (.user.type? == "Bot");
 def clean: gsub("[\u0000-\u0008\u000b-\u001f\u007f]"; "");
-# One line per text line, with > quoting, comments and HTML tags removed. An autolink such as
-# <https://...> is no tag (a colon follows the name), so the Commit link target survives.
-def lines: (.body // "") | split("\n")
-  | map(gsub("\r"; "") | gsub("^(\\s*>\\s?)+"; "") | gsub("<!--.*?-->"; "") | gsub("</?[A-Za-z][A-Za-z0-9]*(\\s[^>]*)?/?>"; "") | sub("^\\s+"; ""));
-def field($n): [ .[] | select(startswith("- **\($n)**:")) | sub("^- \\*\\*\($n)\\*\\*:\\s*"; "") ] | first;
-def parse: lines as $l
-  | { file: ($l | field("File")), commit: ($l | field("Commit")), layers: ($l | field("Layers")),
+# Comments go first, over the whole body, so a multi-line comment cannot hide or fake a line.
+# Then one line per text line with > quoting removed.
+def rawlines: (.body // "") | gsub("<!--[\\s\\S]*?-->"; "") | split("\n")
+  | map(gsub("\r"; "") | gsub("^(\\s*>\\s?)+"; ""));
+# HTML tags removed. An autolink such as <https://...> is no tag (a colon follows the name), so
+# the Commit link target survives.
+def untag: gsub("</?[A-Za-z][A-Za-z0-9]*(\\s[^>]*)?/?>"; "") | sub("^\\s+"; "");
+# Fields are read only inside the Run configuration section: from its <summary> line to the next
+# </details>. Text elsewhere in the body (a summary of the diff, say) can never supply one.
+def section: . as $l
+  | [ range(0; $l | length) | select($l[.] | test("<summary[\\s>]") and test("Run configuration\\s*(</[A-Za-z]+>\\s*)*</summary>")) ] as $st
+  | { n: ($st | length),
+      lines: (if ($st | length) != 1 then [] else
+                ($l[($st[0] + 1):]) as $rest
+                | ([ $rest[] | test("</details>") ] | index(true)) as $e
+                | (if $e == null then $rest else $rest[:$e] end) | map(untag) end) };
+def fields($n): [ .[] | select(startswith("- **\($n)**:")) | sub("^- \\*\\*\($n)\\*\\*:\\s*"; "") ];
+def parse: (rawlines | section) as $sec | $sec.lines as $l
+  | { blocks: $sec.n,
+      dups: [ "File", "Commit", "Layers" | . as $nm | select(($l | fields($nm) | length) > 1) ],
+      file: ($l | fields("File") | first), commit: ($l | fields("Commit") | first),
+      layers: ($l | fields("Layers") | first),
       enforced: ($l | any(.[]; test("^- \\*\\*Enforced overrides\\*\\*"))) }
-  | .has = (.file != null or .commit != null or .layers != null)
+  | .has = (.blocks > 0)
   | .file_name = (if .file == null then null else ((.file | capture("^\\[(?<t>[^\\]]*)\\]") | .t) // .file) end)
   | .sha = (if .commit == null then null else ((.commit | capture("/commit/(?<s>[0-9a-fA-F]+)") | .s) // null) end);
 (.c | add // []) as $cs | (.r | add // []) as $rs
@@ -113,7 +132,9 @@ def parse: lines as $l
     | if $s == null then "F\tno Run configuration block: no CodeRabbit review or Walkthrough summary holds one"
       else
         ( [ ($s.body // ""), ($walk.body // "") ] | any(.[]; test("has a parsing error")) ) as $perr
-        | ( (if $s.file == null then "F\tFile: the line is missing"
+        | ( (if $s.blocks > 1 then "F\tRun configuration: the \($s.where) holds \($s.blocks) blocks, so none is trusted" else empty end),
+            ($s.dups[] | "F\t\(.): the line appears more than once in the \($s.where) block, so it is not trusted"),
+            (if $s.file == null then "F\tFile: the line is missing"
              elif $s.file_name != $file then "F\tFile: the \($s.where) names \($s.file_name | clean | tojson), not \($file)" else empty end),
             (if $s.commit == null then "F\tCommit: the line is missing"
              elif $s.sha == null then "F\tCommit: the line has no commit link"
