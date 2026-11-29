@@ -2,8 +2,9 @@
 
 forge-kit's architecture record: a short overview of the tracked tree, then the index of
 architecture decision records (ADRs) in this folder. `ticket-gate` reads this folder, and its critic
-cites an accepted ADR that a plan contradicts. An accepted ADR is never edited; a changed decision
-gets a new ADR that supersedes it.
+cites an accepted ADR that a plan contradicts. An accepted ADR is never edited, with one exception:
+a changed decision gets a new ADR carrying `Supersedes: NNNN`, and the old ADR's status becomes
+`superseded` with a `Superseded by:` line, so the gate no longer reads it as accepted.
 
 ## Overview
 
