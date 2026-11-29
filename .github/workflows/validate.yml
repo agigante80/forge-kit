@@ -471,6 +471,11 @@ jobs:
         run: python3 -c 'import yaml' 2>/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq python3-yaml; }
       - name: CodeRabbit config checker tests
         run: bash scripts/test-check-coderabbit-config.sh
+      # Issue #612: check-coderabbit-applied.sh reads what the app says it applied. Its suite stubs
+      # gh, so it needs no network, and pins the trust rule (bot login AND type, the Walkthrough
+      # marker, the earliest such comment) and the full-SHA head match.
+      - name: CodeRabbit applied check tests
+        run: bash scripts/test-check-coderabbit-applied.sh
       # Issue #603: this repository uses the app it ships a config for, so its own .coderabbit.yaml
       # is held to the same pins. Two runs because both branches take pull requests: `main` from the
       # maintainer's landing pull request, `develop` from contributors. Dropping either from

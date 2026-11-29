@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# check-coderabbit-config-version: 7
+# check-coderabbit-config-version: 8
 # check-coderabbit-config.sh: fail when a .coderabbit.yaml lets the reviewer do more than advise (#598).
 #
 # The CodeRabbit pull request app is installed with write access, and several of its features are
 # ON by vendor default: someone with write access can ask it in a comment to commit to a branch,
-# and one key lets it approve.
+# and one key lets it approve. Its learnings are on by default too: anyone can add one in a pull
+# request or issue, and it becomes a second, silent source of review rules (#614).
 # The template beside this script pins those off. This script is what keeps them pinned: a config
 # nobody checks drifts the first time somebody tidies it.
 #
@@ -58,7 +59,8 @@
 #   4. quiet              labels, reviewers, issue enrichment and labeling not true;
 #                         issue_enrichment.planning.enabled, its auto_planning.enabled and
 #                         chat.auto_reply REQUIRED false (their vendor default is true)
-#   5. one rule source    reviews.path_instructions empty; code_guidelines.enabled not false
+#   5. one rule source    reviews.path_instructions empty; code_guidelines.enabled not false;
+#                         knowledge_base.opt_out REQUIRED true (vendor default false: learnings on)
 #
 # YAML is read by python3 with PyYAML and checked as JSON with jq. The read is STRICTER than
 # PyYAML's default, so that this script never reads a key more kindly than another parser would:
@@ -168,6 +170,9 @@ def show: tojson;
 def req_false(p): at(p) as $v
   | if $v == null then "\(name(p)): missing, and it must be false"
     elif $v != false then "\(name(p)): is \($v | show), and it must be false" else empty end;
+def req_true(p): at(p) as $v
+  | if $v == null then "\(name(p)): missing, and it must be true"
+    elif $v != true then "\(name(p)): is \($v | show), and it must be true" else empty end;
 # present(p): the key is written in its parent mapping. A key written with no value is present
 # and null, and no rule reads that as absent (#601). The vendor drops a file with a wrong value
 # type; that a null counts as one is this script reading that sentence, not a vendor statement.
@@ -282,7 +287,8 @@ req_false(["chat","auto_reply"]),
 opt_empty(["reviews","path_instructions"]),
 ( at(["knowledge_base","code_guidelines","enabled"]) as $g
   | if (present(["knowledge_base","code_guidelines","enabled"]) | not) or $g == true then empty
-    else "knowledge_base.code_guidelines.enabled: is \($g | show), and it must be true or absent" end )
+    else "knowledge_base.code_guidelines.enabled: is \($g | show), and it must be true or absent" end ),
+req_true(["knowledge_base","opt_out"])
 '
 if ! found=$(printf '%s' "$json" | jq -r --arg branch "$branch" --argjson allowed "$allowed" "$checks" 2>&1); then
   echo "check-coderabbit-config: $file: cannot parse: the checks could not read it ($found)" >&2
@@ -315,7 +321,8 @@ pinned='
   ["issue_enrichment","planning","enabled"],
   ["issue_enrichment","planning","auto_planning","enabled"],
   ["chat","auto_reply"],
-  ["knowledge_base","code_guidelines","enabled"] ]
+  ["knowledge_base","code_guidelines","enabled"],
+  ["knowledge_base","opt_out"] ]
 '
 drift=""
 if [ -n "$schema" ]; then

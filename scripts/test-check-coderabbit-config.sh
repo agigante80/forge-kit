@@ -44,7 +44,7 @@ GOOD='{
     "planning": {"enabled": false, "auto_planning": {"enabled": false}},
     "labeling": {"auto_apply_labels": false}},
   "chat": {"auto_reply": false},
-  "knowledge_base": {"code_guidelines": {"enabled": true}}
+  "knowledge_base": {"opt_out": true, "code_guidelines": {"enabled": true}}
 }'
 
 # run [args...]: the checker on $C. Sets rc, out (stdout) and err (stderr).
@@ -226,7 +226,14 @@ echo "group 5: one source of rules"
 breaks "a path instruction" '.reviews.path_instructions = [{"path": "a", "instructions": "b"}]' "reviews.path_instructions: is"
 holds "path_instructions absent" 'del(.reviews.path_instructions)'
 breaks "code guidelines off" '.knowledge_base.code_guidelines.enabled = false' "knowledge_base.code_guidelines.enabled: is false"
-holds "knowledge_base absent" 'del(.knowledge_base)'
+breaks "knowledge_base absent" 'del(.knowledge_base)' "knowledge_base.opt_out: missing, and it must be true"
+echo "learnings off (#614)"
+breaks "opt_out missing" 'del(.knowledge_base.opt_out)' "knowledge_base.opt_out: missing, and it must be true"
+breaks "opt_out false" '.knowledge_base.opt_out = false' "knowledge_base.opt_out: is false, and it must be true"
+breaks "a bare opt_out" '.knowledge_base.opt_out = null' "knowledge_base.opt_out: missing, and it must be true"
+breaks "opt_out as a string" '.knowledge_base.opt_out = "true"' 'knowledge_base.opt_out: is "true", and it must be true'
+breaks "opt_out as a number" '.knowledge_base.opt_out = 1' "knowledge_base.opt_out: is 1, and it must be true"
+if grep -q '^  opt_out: true$' "$TPL"; then ok "the template turns learnings off"; else bad "the template turns learnings off"; fi
 
 echo "a present key is never read as absent (#601)"
 # The checker read a missing key and a null alike, so a bare `inheritance:` passed. Absent now
@@ -248,11 +255,17 @@ breaks "a bare ignore_usernames" '.reviews.auto_review.ignore_usernames = null' 
 holds "ignore_usernames left out" 'del(.reviews.auto_review.ignore_usernames)'
 
 echo "a present parent of a pinned key is a mapping (#601)"
-breaks "knowledge_base as a number" '.knowledge_base = 7' "knowledge_base: is 7, and it must be a mapping"
-breaks "a bare knowledge_base" '.knowledge_base = null' "knowledge_base: is null, and it must be a mapping"
+# knowledge_base holds a required pin (#614): a parent in the way is one line, beside the missing one.
+mut '.knowledge_base = 7'; run
+expect "knowledge_base as a number exits 1" 1 "$rc"
+expect "knowledge_base as a number names the parent once" 1 "$(grep -cF "knowledge_base: is 7, and it must be a mapping" <<< "$err")"
+expect "and is two lines, the parent and opt_out missing" 2 "$(grep -c . <<< "$err")"
+mut '.knowledge_base = null'; run
+expect "a bare knowledge_base names the parent once" 1 "$(grep -cF "knowledge_base: is null, and it must be a mapping" <<< "$err")"
+expect "and is two lines, the parent and opt_out missing" 2 "$(grep -c . <<< "$err")"
 breaks "code_guidelines as a list" '.knowledge_base.code_guidelines = []' "knowledge_base.code_guidelines: is [], and it must be a mapping"
-holds "an empty knowledge_base" '.knowledge_base = {}'
-holds "knowledge_base left out" 'del(.knowledge_base)'
+breaks "an empty knowledge_base" '.knowledge_base = {}' "knowledge_base.opt_out: missing, and it must be true"
+breaks "knowledge_base left out" 'del(.knowledge_base)' "knowledge_base.opt_out: missing, and it must be true"
 breaks "a bare pre_merge_checks" '.reviews.pre_merge_checks = null' "reviews.pre_merge_checks: is null, and it must be a mapping"
 breaks "pre_merge_checks as a number" '.reviews.pre_merge_checks = 7' "reviews.pre_merge_checks: is 7, and it must be a mapping"
 for c in title description issue_assessment docstrings; do
@@ -303,7 +316,7 @@ expect "and are four lines" 4 "$(grep -c . <<< "$err")"
 expect "each line opens with the file" 4 "$(grep -c "^$C: " <<< "$err")"
 printf '{}\n' > "$C"; run
 expect "an empty mapping exits 1" 1 "$rc"
-expect "and reports the fifteen required keys" 15 "$(grep -c . <<< "$err")"
+expect "and reports the sixteen required keys" 16 "$(grep -c . <<< "$err")"
 
 echo "what it cannot read"
 printf 'reviews: [\n' > "$C"; run
@@ -429,7 +442,7 @@ def md: {type: "object", properties: {mode: {type: "string"}}};
   issue_enrichment: {properties: {auto_enrich: en, labeling: {properties: {auto_apply_labels: {}}},
     planning: {properties: {enabled: {}, auto_planning: en}}}},
   chat: {properties: {auto_reply: {}}},
-  knowledge_base: {properties: {code_guidelines: en}}}}'
+  knowledge_base: {properties: {opt_out: {}, code_guidelines: en}}}}'
 sch() { jq -n "$SCHEMA | $1" > "$S"; }
 mut '.'
 sch '.'; run --schema "$S"
@@ -465,7 +478,7 @@ sch 'del(.properties.reviews.properties.request_changes_workflow)'; run --schema
 expect "a deprecated alias leaving the schema is not drift" 0 "$rc"
 printf '{}\n' > "$S"; run --schema "$S"
 expect "an empty schema exits 1" 1 "$rc"
-expect "and names all thirty-two pinned keys" 32 "$(grep -c 'schema no longer defines' <<< "$err")"
+expect "and names all thirty-three pinned keys" 33 "$(grep -c 'schema no longer defines' <<< "$err")"
 sch 'del(.properties.chat)'; mut '.reviews.fail_commit_status = true'; run --schema "$S"
 expect "a broken pin and a drifted key exit 1" 1 "$rc"
 expect "and are two lines" 2 "$(grep -c . <<< "$err")"

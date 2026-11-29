@@ -8,15 +8,15 @@ description: |
   check-coderabbit-config.sh reports a finding.
 ---
 
-<!-- coderabbit-config-version: 7 -->
+<!-- coderabbit-config-version: 8 -->
 
 # CodeRabbit config
 
 The CodeRabbit pull request app is one adapter of the independent reviewer slot (`coderabbit-pr`).
 It is installed with write access, and its vendor defaults let anyone with write access to the
-repository ask it, in a comment, to commit to a branch. This skill ships two files that keep it
-advisory: a template with those features pinned off, and a checker that fails when a pin is
-loosened.
+repository ask it, in a comment, to commit to a branch. This skill ships three files: a template with
+those features pinned off, a checker that fails when a pin is loosened, and a check that the app
+applied the file.
 
 It ships no reviewer and states no rule about the review itself. How the one outside review joins
 round 1, how long it is waited for, how its findings are triaged and what an unattended run does
@@ -28,12 +28,12 @@ are the contract in `forge-kit-review:independent-reviewer`; read that skill and
 - **It needs pull requests.** The app reviews a pull request and nothing else. A project that
   lands work by direct commit gets nothing from it: use a local adapter of the slot instead
   (`codex-local`, `coderabbit-local`).
-- **It costs time.** The one project that trialled it measured 24 to 58 minutes added per ticket
-  by the pull request and the wait. That is one project's number, not a forecast.
+- **It costs time.** One project measured 24 to 58 minutes added per ticket by the pull request
+  and the wait: one project's number, not a forecast.
 - **Hosts, plan, what the vendor receives and keeps:** the `coderabbit-pr` pointer in the
-  `independent-reviewer` skill's `references/adapters.md` holds them with dated sources. A project
-  with private or regulated code reads that pointer and decides before the app is installed,
-  because the app reads the whole repository, commit author names and emails included.
+  `independent-reviewer` skill's `references/adapters.md` holds them with dated sources. Private or
+  regulated code: read it before installing, because the app reads the whole repository, commit
+  author names and emails included.
 - **The config limits features, not the vendor.** The app keeps its write permission whatever this
   file says. No key here protects against a compromise on the vendor's side. Three limits on the
   project's side do, and the config replaces none of them:
@@ -44,7 +44,13 @@ are the contract in `forge-kit-review:independent-reviewer`; read that skill and
 - **Who the pins guard against.** The commands that commit each require write access to the
   repository (vendor command reference, read 2026-11-27), so the pins do not stop an outside
   commenter: the vendor already does. They stop a collaborator's request, and a tidy-up of the
-  file, from switching a pushing feature on.
+  file, from switching a pushing feature on. Learnings are the exception: anyone can add one, and it
+  steers later reviews silently and for good, so `knowledge_base.opt_out` closes them for every
+  review that reads the file. It also turns off issue and pull request context and
+  cross-repository `filePatterns`, and on CodeRabbit Cloud erases stored learnings and pull
+  request history after the next default-branch merge (vendor knowledge base page, read
+  2026-11-29). One-off steering stays visible: the diff, and a `--with-config` block, which takes
+  the default `opt_out: false`.
 - **Three things the file cannot pin** (vendor "Enforce settings", "Global overrides" and
   "Configure one pull request" pages, read 2026-11-27). The checker sees none of them.
   1. A comment `@coderabbitai review --with-config` followed by a YAML block REPLACES the
@@ -70,16 +76,12 @@ are the contract in `forge-kit-review:independent-reviewer`; read that skill and
   value type, the app ignores all of it for that review and uses the next layers: central
   configuration, web interface settings, then vendor defaults, which leave the pushing features
   on. The pull request summary then opens with a parsing warning (vendor "Configuration
-  file" page, read 2026-11-27). This checker types the pinned keys and their parents, never the
-  rest of the file, and not the elements of a pinned list beyond what its row states
-  (`base_branches: ["develop", 7]` passes). So it passes a file the app drops for a wrong type on
-  another key, or for a rule the published schema does not state. The vendor validator below and
-  the reading in "When the config file changes" are the checks for that.
-- **Some writing stays on.** The review itself, its summary in the pull request description
-  (`reviews.high_level_summary`) and the label of the vendor's low-quality pull request detection
-  (`reviews.slop_detection`) are not pinned, nor are `reviews.auto_title_placeholder` and
-  `chat.integrations` (issue trackers): they write to the pull request or a tracker, never to
-  the code.
+  file" page, read 2026-11-27). The checker types only the pinned keys and their parents, not
+  list elements beyond its row (`base_branches: ["develop", 7]` passes), so it passes a file the
+  app drops for another key; the vendor validator and the applied check below catch that.
+- **Some writing stays on.** The review, its summary (`reviews.high_level_summary`), the
+  low-quality label (`reviews.slop_detection`), `reviews.auto_title_placeholder` and
+  `chat.integrations` are not pinned: they write to the pull request or a tracker, never the code.
 
 ## Install
 
@@ -98,11 +100,11 @@ are the contract in `forge-kit-review:independent-reviewer`; read that skill and
 bash scripts/check-coderabbit-config.sh --branch <integration-branch>
 ```
 
-4. Install the app, open one pull request, and confirm five things once: one advisory review
-   arrives, and it applied this file (the Run configuration block reads as the next section
-   says for File, Commit and Layers, and the summary carries no `has a parsing error`
-   warning); a comment asking the bot to fix
-   something is declined; a comment by someone other than the author asking it to approve gets
+4. Install the app, open one pull request, and confirm five things once: the bot's advisory review
+   or its Walkthrough summary arrives, and it applied this file
+   (`assets/check-coderabbit-applied.sh --pr <N>` passes, reading File, Commit, Layers and the
+   parsing warning as the next section says); a comment asking the bot to fix something is
+   declined; a comment by someone other than the author asking it to approve gets
    no approval (the bot reports that approval is disabled and may still resolve its own
    threads); the app pushed no commit and opened no branch.
 
@@ -113,21 +115,31 @@ with the config at its OWN head, so a pull request that edits `.coderabbit.yaml`
 place the edit applies and the place to check it. A fork's edit is read from the base commit and
 applies only once merged (vendor "Choose the configuration branch" page, read 2026-11-27).
 
-On the first pull request, and on every later one that changes the file, read the review's
-**Review info** section and open **Run configuration**:
+On the first pull request, and on every later one that changes the file, find the **Run
+configuration** block (under **Review info**). It sits in the bot's review bodies and in its
+Walkthrough, the earliest bot issue comment carrying the hidden line `summarize by coderabbit.ai`.
+Read the newest whose Commit is the head; an older block is no evidence. Observed 2026-11-29: with
+no review the block was only in the Walkthrough, and the review's block named the first commit
+while the Walkthrough's followed the head. Read no other bot issue comment, a mention reply
+included <!-- rule: independent-reviewer v1 -->, and never triage the Walkthrough. This narrows
+the route, not closes it: with no Walkthrough posted, a steered reply can be the earliest.
 
 - **File** is the config file and **Commit** is the pull request head;
-- **Layers** names the repository file and no inherited layer. One real review, seen
-  2026-11-27, read `Layers: Repository YAML`; the vendor page shows an inherited layer as a
+- **Layers** names the repository file and no inherited layer. Real reviews, seen 2026-11-27 to
+  2026-11-29, read `Layers: Repository YAML`; the vendor page shows an inherited layer as a
   second label such as `Organization UI (inherited)`;
 - the block has no **Enforced overrides** line, which is where a global override shows;
 - the summary does not start with `<file> has a parsing error` and lists no unrecognized property
   (vendor troubleshooting page, read 2026-11-27).
 
-The first three are a positive sign that the file was applied and nothing overrode it. The
-parsing warning is the vendor's stated sign that the file was dropped; an unrecognized property
-does not drop the file, it marks a key the app ignores, a renamed pin for instance. Nobody here
-has seen what the block shows for a dropped file, so read all four. The checker pins `reviews.review_info` on, because the block is printed only then.
+The parsing warning is the vendor's stated sign that the file was dropped; an unrecognized
+property marks a key the app ignores, a renamed pin for instance. The checker pins
+`reviews.review_info` on, because the block is printed only then.
+
+`check-coderabbit-applied.sh --pr <N> [--repo <owner/repo>] [--head <sha>] [--file <path>]`
+(GitHub, `gh` and `jq`) makes the first four readings by these rules and posts nothing. Exit 0
+passes, 1 lists findings, 2 is usage or no `jq`, 3 a failed `gh` call, 4 no bot text yet (wait,
+rerun). Unrecognized properties stay a manual reading. It is no CI job: the review comes after CI.
 
 ## What the checker pins
 
@@ -162,49 +174,45 @@ only `true` and `false` are booleans, so `enabled: no` fails its pin. Write `fal
 | | `issue_enrichment.planning.enabled`, `issue_enrichment.planning.auto_planning.enabled`, `chat.auto_reply` | present and false |
 | One source of rules | `reviews.path_instructions` | empty or absent |
 | | `knowledge_base.code_guidelines.enabled` | true or absent |
+| | `knowledge_base.opt_out` (learnings off) | present and true |
 
 "Absent" means the key is not written. A key written with no value (a bare `inheritance:`) is
 null and fails its pin, and a parent of a pinned key that is written must be a mapping
-(`knowledge_base: 7` fails). The vendor drops a file with a wrong value type; that a key with no
-value counts as one is the checker's reading of that sentence, which nobody here has tried on a
-pull request.
+(`knowledge_base: 7` fails). That the vendor drops such a file as a wrong value type is the
+checker's reading, untried on a pull request.
 "Present" is deliberate. Several of these are on by vendor default, so a deleted key turns the
 feature on, and a key that matches today's default is still written out because a default can
 change. `--branch` applies each entry as a regex anchored at both ends, so a pass holds under a
 looser reading too. The vendor's `docstrings` finishing touch is retired and has no effect,
 so it is not pinned. The template writes no `overrides` entry: with `auto_approvals.enabled` false an approve command
 gets no approval (vendor command reference, read 2026-11-27). The vendor says each entry needs
-`teams`, `paths` or both, a rule its published schema does not state, and on one public pull
-request an entry with neither was reported as a validation error; nobody here has reproduced it.
-The template shipped such an entry before `coderabbit-config-version: 4`; a config copied from it
-must drop the entry. `version: 3` selects a different vendor schema these pins were not read
+`teams`, `paths` or both, a rule its published schema omits; a config copied from the template
+before `coderabbit-config-version: 4` must drop its entry with neither. `version: 3` selects a different vendor schema these pins were not read
 from, so it fails. The last group keeps review rules out of the FILE itself: the app reads its own
 default guideline files (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `GEMINI.md` and more) plus any
 `knowledge_base.code_guidelines.filePatterns`, which adds to those defaults and never narrows them, so
-it is not pinned and a project may list its `docs/coding-standards.md` there.
+it is not pinned and a project may list its `docs/coding-standards.md` there (a cross-repository
+entry stops working with learnings off).
 
 `auto_incremental_review` is the key that keeps the app to one review per pull request, as the
 `independent-reviewer` contract's item 3 requires (the vendor default is true: every push to an
 open pull request is reviewed again). It stops only the automatic review of a push: a
-`@coderabbitai review` comment still runs one, and the vendor may still weigh a later push
-against its earlier findings when one runs. A project that wants re-review edits its copy of the
-checker and says why, as for any pin. The V3 schema names the key `incremental_review`.
+`@coderabbitai review` comment still runs one. A project that wants re-review edits its copy of
+the checker and says why, as for any pin. The V3 schema names the key `incremental_review`.
 `chat.allow_non_org_members` is not pinned: it does nothing outside a repository an organization
-owns, and what it leaves open there (an outsider asking for a review or adding learnings) is
-advisory output, never a commit, an approval or a status.
+owns, and what it leaves open there (an outsider asking for a review) is advisory output, never a commit, an approval or a status.
 
 The pin list was read from the vendor's schema on 2026-11-26, and three keys were added from it
-on 2026-11-27 (`early_access`, `review_info`, `approve_on_skipped_review`) and one on 2026-11-28
-(`auto_incremental_review`, from the V2 schema). A project that loosens a pin on
-purpose edits its copy of the checker and says why in the config, so the next reader finds the
-decision next to the key.
+on 2026-11-27 (`early_access`, `review_info`, `approve_on_skipped_review`) and one each on 2026-11-28
+(`auto_incremental_review`) and 2026-11-29 (`knowledge_base.opt_out`), from the V2 schema. A project that loosens a pin on
+purpose edits its copy of the checker and says why next to the key.
 
 ## The vendor's own validator
 
 `coderabbit config validate [path]` (vendor CLI 0.7.1 or later) checks a file against the V2
-schema. Run it too when the CLI is at hand, knowing two limits: it fails a file that sets
-`version`, which the app accepts, and nothing says it applies the rules the schema leaves out.
-What a real review reports (the section "When the config file changes") is the confirmed signal.
+schema. Run it too when at hand. It fails a file that sets `version`, which the app accepts,
+and nothing says it applies the rules the schema omits, so what a real review reports is the
+confirmed signal.
 
 ## When the vendor changes its schema
 
@@ -217,6 +225,5 @@ curl -fsSL https://coderabbit.ai/integrations/schema.v2.json -o coderabbit-schem
 bash scripts/check-coderabbit-config.sh --schema coderabbit-schema.json
 ```
 
-Run it when the vendor announces a config change, or on a schedule the project owns. It reports
-keys that disappeared. It cannot report a NEW key that pushes or approves: read the vendor's
-changelog for those, and report one to forge-kit so the pin list gains it.
+Run it when the vendor announces a config change, or on a schedule. It cannot report a NEW key
+that pushes or approves: read the vendor's changelog, and report one to forge-kit.

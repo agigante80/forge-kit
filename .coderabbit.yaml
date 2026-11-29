@@ -27,7 +27,8 @@ reviews:
   auto_assign_reviewers: false
 
   # No rules written here: the app reads its default guideline files, AGENTS.md and CLAUDE.md
-  # among them, plus any knowledge_base.code_guidelines.filePatterns (knowledge_base below).
+  # among them, plus any knowledge_base.code_guidelines.filePatterns, and learnings are off
+  # (knowledge_base below).
   path_instructions: []
 
   auto_review:
@@ -75,5 +76,8 @@ chat:
   auto_reply: false
 
 knowledge_base:
+  # Learnings off: anyone can add one in a pull request or issue, and it would be a second
+  # source of review rules. This also turns off issue and pull request context.
+  opt_out: true
   code_guidelines:
     enabled: true
