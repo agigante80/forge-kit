@@ -8,7 +8,7 @@ description: |
   check-coderabbit-config.sh reports a finding.
 ---
 
-<!-- coderabbit-config-version: 8 -->
+<!-- coderabbit-config-version: 9 -->
 
 # CodeRabbit config
 
@@ -49,7 +49,9 @@ are the contract in `forge-kit-review:independent-reviewer`; read that skill and
   review that reads the file. It also turns off issue and pull request context and
   cross-repository `filePatterns`, and on CodeRabbit Cloud erases stored learnings and pull
   request history after the next default-branch merge (vendor knowledge base page, read
-  2026-11-29). One-off steering stays visible: the diff, and a `--with-config` block, which takes
+  2026-11-29). Local guideline files such as `AGENTS.md` and the custom pre-merge checks keep
+  working (vendor code guidelines page, read 2026-11-30; seen on a pull request elsewhere, the
+  same day). One-off steering stays visible: the diff, and a `--with-config` block, which takes
   the default `opt_out: false`.
 - **Three things the file cannot pin** (vendor "Enforce settings", "Global overrides" and
   "Configure one pull request" pages, read 2026-11-27). The checker sees none of them.
@@ -183,22 +185,20 @@ checker's reading, untried on a pull request.
 "Present" is deliberate. Several of these are on by vendor default, so a deleted key turns the
 feature on, and a key that matches today's default is still written out because a default can
 change. `--branch` applies each entry as a regex anchored at both ends, so a pass holds under a
-looser reading too. The vendor's `docstrings` finishing touch is retired and has no effect,
-so it is not pinned. The template writes no `overrides` entry: with `auto_approvals.enabled` false an approve command
+looser reading too. The retired `docstrings` finishing touch has no effect, so it
+is not pinned. The template writes no `overrides` entry: with `auto_approvals.enabled` false an approve command
 gets no approval (vendor command reference, read 2026-11-27). The vendor says each entry needs
 `teams`, `paths` or both, a rule its published schema omits; a config copied from the template
 before `coderabbit-config-version: 4` must drop its entry with neither. `version: 3` selects a different vendor schema these pins were not read
 from, so it fails. The last group keeps review rules out of the FILE itself: the app reads its own
 default guideline files (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `GEMINI.md` and more) plus any
 `knowledge_base.code_guidelines.filePatterns`, which adds to those defaults and never narrows them, so
-it is not pinned and a project may list its `docs/coding-standards.md` there (a cross-repository
-entry stops working with learnings off).
+it is not pinned and a project may list its `docs/coding-standards.md` there.
 
 `auto_incremental_review` is the key that keeps the app to one review per pull request, as the
 `independent-reviewer` contract's item 3 requires (the vendor default is true: every push to an
 open pull request is reviewed again). It stops only the automatic review of a push: a
-`@coderabbitai review` comment still runs one. A project that wants re-review edits its copy of
-the checker and says why, as for any pin. The V3 schema names the key `incremental_review`.
+`@coderabbitai review` comment still runs one. The V3 schema names the key `incremental_review`.
 `chat.allow_non_org_members` is not pinned: it does nothing outside a repository an organization
 owns, and what it leaves open there (an outsider asking for a review) is advisory output, never a commit, an approval or a status.
 
