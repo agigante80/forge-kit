@@ -60,7 +60,11 @@ GitHub rulesets exempt an ACTOR (a role, a team or a GitHub App), never a workfl
    would extend the exemption to all of them (deployments and environments documentation, read
    2026-12-01). No `pull_request_target` workflow that checks out pull request code may use that
    environment: GitHub evaluates the environment's branch rule for that trigger against the
-   default branch, so a rule limited to `main` lets it in (GitHub changelog, 2025-11-07).
+   default branch, so a rule limited to `main` lets it in (GitHub changelog, 2025-11-07). The
+   same holds for `workflow_run` and `schedule`, whose ref is the default branch: a
+   `workflow_run` job that uses the environment runs only when
+   `github.event.workflow_run.event == 'push'` and the head repository is this one, and checks
+   out the default branch, never the triggering run's `head_sha` or its artifacts.
 4. Never put a role such as Write or Maintain in the bypass list: it exempts everyone who holds
    it. The maintainer's own admin bypass is a separate, deliberate choice.
 5. Keep the CodeRabbit app out of every bypass list.

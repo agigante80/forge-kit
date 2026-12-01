@@ -8,7 +8,7 @@ description: |
   check-coderabbit-config.sh reports a finding.
 ---
 
-<!-- coderabbit-config-version: 11 -->
+<!-- coderabbit-config-version: 12 -->
 
 # CodeRabbit config
 
@@ -94,6 +94,7 @@ are the contract in `forge-kit-review:independent-reviewer`; read that skill and
    a pin unseen. A runner may lack PyYAML, and its system Python may refuse `pip`, so install it
    first: `python3 -c 'import yaml' 2>/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq python3-yaml; }`.
    A job that runs `actions/setup-python` gets an interpreter apt does not reach: `pip install pyyaml` into it.
+   On a runner without `sudo` (a container running as root), drop it.
 
 ```bash
 bash scripts/check-coderabbit-config.sh --branch <integration-branch>
