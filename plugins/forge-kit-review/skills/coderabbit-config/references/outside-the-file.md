@@ -27,10 +27,11 @@ comment. Its block can set `auto_approvals.enabled`, which the vendor schema des
 "Request changes for blocking findings. Automatically approve when ..." (V2 schema, read
 2026-12-01): one outsider's comment can make the bot approve, or request changes.
 
-Make both gate nothing: no rule a merge needs counts approvals or honours a change request.
-Set required approvals to 0, or keep no pull request review rule on the protected branches.
-Whether a bot's review counts under a rule requiring 0 approvals is not confirmed here, so test it
-on the first pull request: the merge must not wait on, or be unlocked by, the bot.
+Make both gate nothing: no rule a merge needs may be satisfied by the bot's approval or blocked
+by its change request. Where no human approval is required, set required approvals to 0 or keep
+no pull request review rule; where a human approval is required, keep it. How a bot's review
+counts under either rule is not confirmed here, so test it on the first pull request: the merge
+must not wait on, or be unlocked by, the bot, and a required human approval must still be needed.
 
 ## Protecting branches without breaking the project's own pushes
 
@@ -48,10 +49,14 @@ GitHub rulesets exempt an ACTOR (a role, a team or a GitHub App), never a workfl
    the bypass list. Whether `github-actions[bot]`, the `GITHUB_TOKEN` actor, can be listed is not
    confirmed (community reports say not), and a repository a user owns has no teams, so a
    dedicated app is the route that works everywhere. Install it on this one repository only,
-   with Contents write as its only write permission. A workflow that pushes directly needs the
+   with Contents write as its only write permission, plus Pull requests write only if the same
+   app opens the pull request it lands through. A workflow that pushes directly needs the
    "Always" bypass mode; one that lands through a pull request needs only "For pull requests".
-3. Store that app's key as an environment secret whose deployment branches are the protected
-   ones. A repository secret is readable by every writer from a workflow on any branch, which
+3. Store that app's key as an environment secret whose deployment rule is "Selected branches and
+   tags", naming each protected branch (`main`, `develop`) and, for a workflow a release or tag
+   push starts, only the release tag pattern, itself covered by a tag ruleset. Not "Protected
+   branches only": GitHub documents it for branch protection rules, and a branch protected only
+   by a ruleset may not count. A repository secret is readable by every writer from a workflow on any branch, which
    would extend the exemption to all of them (deployments and environments documentation, read
    2026-12-01). No `pull_request_target` workflow that checks out pull request code may use that
    environment: GitHub evaluates the environment's branch rule for that trigger against the
