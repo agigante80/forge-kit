@@ -28,12 +28,15 @@ reviews:
 
   # No rules written here: the app reads its default guideline files, AGENTS.md and CLAUDE.md
   # among them, plus any knowledge_base.code_guidelines.filePatterns, and learnings are off
-  # (knowledge_base below).
+  # (knowledge_base below). Only tracked files are read. A filePatterns string entry governs its
+  # own directory only; for rules everywhere write `- files: "<path>"` with `applyTo: "**"`.
   path_instructions: []
 
   auto_review:
     drafts: false
-    # Without this only the default branch is reviewed. Each entry is read as a regex.
+    # Without this only the default branch is reviewed. Each entry is read as a regex. Pull
+    # requests into the default branch are reviewed whatever this lists; to skip one, use a
+    # `!<label>` entry in `labels`, never `ignore_title_keywords` (the author writes the title).
     base_branches:
       - "<integration-branch>"
     # One outside review per pull request (independent-reviewer contract, item 3): with this

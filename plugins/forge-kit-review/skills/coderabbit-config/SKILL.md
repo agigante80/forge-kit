@@ -8,7 +8,7 @@ description: |
   check-coderabbit-config.sh reports a finding.
 ---
 
-<!-- coderabbit-config-version: 9 -->
+<!-- coderabbit-config-version: 10 -->
 
 # CodeRabbit config
 
@@ -38,7 +38,9 @@ are the contract in `forge-kit-review:independent-reviewer`; read that skill and
   file says. No key here protects against a compromise on the vendor's side. Three limits on the
   project's side do, and the config replaces none of them:
   1. install the app on selected repositories only, never the whole account;
-  2. protect the default and the integration branch, so a push from the app cannot land there;
+  2. protect the default and the integration branch, so a push from the app cannot land there,
+     with the project's own pushing workflows exempted as
+     [references/outside-the-file.md](references/outside-the-file.md) says;
   3. never make its status a required check. It is advisory, and a required check turns a vendor
      outage into a blocked merge.
 - **Who the pins guard against.** The commands that commit each require write access to the
@@ -53,20 +55,9 @@ are the contract in `forge-kit-review:independent-reviewer`; read that skill and
   working (vendor code guidelines page, read 2026-11-30; seen on a pull request elsewhere, the
   same day). One-off steering stays visible: the diff, and a `--with-config` block, which takes
   the default `opt_out: false`.
-- **Three things the file cannot pin** (vendor "Enforce settings", "Global overrides" and
-  "Configure one pull request" pages, read 2026-11-27). The checker sees none of them.
-  1. A comment `@coderabbitai review --with-config` followed by a YAML block REPLACES the
-     resolved configuration for that one review: unless the block sets `inheritance: true`,
-     every key it leaves out takes the vendor default, not this file's value. The vendor locks
-     only `allow_author_approval`, the approval risk limits and `overrides`, the risk
-     instructions, and a wider knowledge base scope; `auto_approvals.enabled` is not on that
-     list. Beyond the write access the pushing commands need, the one stated limit on who the bot
-     answers is `chat.allow_non_org_members: false` (default true), in a repository an
-     organization owns.
-  2. A global override, set by an organization admin, beats this file whatever `inheritance`
-     says.
-  3. A `@coderabbitai configuration override` block in the description of a trusted pull request
-     from a branch in the same repository adds `reviews.path_instructions` for that pull request.
+- **Three things the file cannot pin** (a `--with-config` comment, a global override, a
+  description block), and what a repository a user owns adds to the first: see
+  [references/outside-the-file.md](references/outside-the-file.md). The checker sees none of them.
 - **The file is one of several places settings live.** The vendor's web interface and an
   organisation-level config can set the same keys, and the checker sees neither. The template sets
   `inheritance: false` so an inherited layer fills nothing in. One setting ignores that: with the
@@ -90,13 +81,18 @@ are the contract in `forge-kit-review:independent-reviewer`; read that skill and
 1. Copy [assets/coderabbit.yaml](assets/coderabbit.yaml) to `.coderabbit.yaml` at the repository
    root.
 2. Replace `<integration-branch>` with the branch pull requests target (each entry is read by the
-   vendor as a regex), and adjust the bot list to the dependency bots the project uses. Only bot
+   vendor as a regex). Pull requests into the default branch are reviewed whatever the list holds,
+   so a release pull request from the integration branch is a second review: skip it with a
+   `!<label>` entry in `reviews.auto_review.labels`, labelled when opened. Never
+   `ignore_title_keywords`: it matches any title containing the word, and the author writes the
+   title. Adjust the bot list to the dependency bots the project uses. Only bot
    accounts belong there: a person listed in `ignore_usernames` silently loses their review.
    The checker accepts a login ending in `[bot]`, GitHub's form for an app account; on another
    host, pass each bot's login with `--allow-ignored <login>`.
 3. Copy [assets/check-coderabbit-config.sh](assets/check-coderabbit-config.sh) to `scripts/` and
    run it. Wire it into CI on the paths that can change the config, so a later edit cannot loosen
-   a pin unseen.
+   a pin unseen. A runner may lack PyYAML, and its system Python may refuse `pip`, so install it
+   first: `python3 -c 'import yaml' 2>/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq python3-yaml; }`.
 
 ```bash
 bash scripts/check-coderabbit-config.sh --branch <integration-branch>
@@ -108,7 +104,8 @@ bash scripts/check-coderabbit-config.sh --branch <integration-branch>
    parsing warning as the next section says); a comment asking the bot to fix something is
    declined; a comment by someone other than the author asking it to approve gets
    no approval (the bot reports that approval is disabled and may still resolve its own
-   threads); the app pushed no commit and opened no branch.
+   threads); the bot posted no changes-requested review; the app pushed no commit and opened no
+   branch.
 
 ## When the config file changes
 
@@ -193,19 +190,16 @@ before `coderabbit-config-version: 4` must drop its entry with neither. `version
 from, so it fails. The last group keeps review rules out of the FILE itself: the app reads its own
 default guideline files (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `GEMINI.md` and more) plus any
 `knowledge_base.code_guidelines.filePatterns`, which adds to those defaults and never narrows them, so
-it is not pinned and a project may list its `docs/coding-standards.md` there.
+it is not pinned. It reads only what the repository holds: a file `git check-ignore -q` matches is
+never read. A string entry governs only its own directory and below, so for rules that apply
+everywhere write `- files: "docs/coding-standards.md"` with `applyTo: "**"` (vendor code
+guidelines page, read 2026-12-01), naming a path in this repository.
 
 `auto_incremental_review` is the key that keeps the app to one review per pull request, as the
 `independent-reviewer` contract's item 3 requires (the vendor default is true: every push to an
 open pull request is reviewed again). It stops only the automatic review of a push: a
 `@coderabbitai review` comment still runs one. The V3 schema names the key `incremental_review`.
-`chat.allow_non_org_members` is not pinned: it does nothing outside a repository an organization
-owns, and what it leaves open there (an outsider asking for a review) is advisory output, never a commit, an approval or a status.
-
-The pin list was read from the vendor's schema on 2026-11-26, and three keys were added from it
-on 2026-11-27 (`early_access`, `review_info`, `approve_on_skipped_review`) and one each on 2026-11-28
-(`auto_incremental_review`) and 2026-11-29 (`knowledge_base.opt_out`), from the V2 schema. A project that loosens a pin on
-purpose edits its copy of the checker and says why next to the key.
+A project that loosens a pin on purpose edits its copy of the checker and says why next to the key.
 
 ## The vendor's own validator
 
