@@ -8,7 +8,7 @@ description: |
   check-coderabbit-config.sh reports a finding.
 ---
 
-<!-- coderabbit-config-version: 12 -->
+<!-- coderabbit-config-version: 13 -->
 
 # CodeRabbit config
 
@@ -105,8 +105,7 @@ bash scripts/check-coderabbit-config.sh --branch <integration-branch>
    (`assets/check-coderabbit-applied.sh --pr <N>` passes, reading File, Commit, Layers and the
    parsing warning as the next section says); a comment asking the bot to fix something is
    declined; a comment by someone other than the author asking it to approve gets
-   no approval (the bot reports that approval is disabled and may still resolve its own
-   threads); the bot posted no changes-requested review; the app pushed no commit and opened no
+   no approval (it may still resolve its own threads); the bot posted no changes-requested review; the app pushed no commit and opened no
    branch.
 
 ## When the config file changes
@@ -141,6 +140,8 @@ property marks a key the app ignores, a renamed pin for instance. The checker pi
 (GitHub, `gh` and `jq`) makes the first four readings by these rules and posts nothing. Exit 0
 passes, 1 lists findings, 2 is usage or no `jq`, 3 a failed `gh` call, 4 no bot text yet (wait,
 rerun). Unrecognized properties stay a manual reading. It is no CI job: the review comes after CI.
+A pass names the file read, not its pins: on a pull request that edits the file, its head must
+pass `check-coderabbit-config.sh` before anyone asks the bot for anything.
 
 ## What the checker pins
 
