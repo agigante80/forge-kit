@@ -266,6 +266,63 @@ expect "a failing gh call exits 3" 3 "$rc"; expect "with empty stdout" "" "$out"
 fresh; echo 'not json' > "$FIX/comments"; run --pr 12 --repo o/r
 expect "a reply that is not JSON exits 3" 3 "$rc"
 
+echo "a skipped pull request (#621)"
+SKIPM='<!-- This is an auto-generated comment: skip review by coderabbit.ai -->'
+STAR='This repository does not receive automatic reviews because it has fewer than 10 stars.'
+# skipnotice <reason line> [-]: the Walkthrough body after the summarize marker, in the order seen
+# on #618, ending with a clean head block as the real notice does; a second argument `-` drops it.
+skipnotice() {
+  printf '%s\n' '<!-- review_stack_entry_start -->' \
+    '<a href="https://app.coderabbit.ai/change-stack/o/r/pull/12"><picture><img alt="stack"></picture></a>' \
+    '<!-- review_stack_entry_end -->' "$SKIPM" '> [!IMPORTANT]' '> ## Review skipped' '> ' "> $1" '> ' \
+    '> - [ ] <!-- {"checkboxId": "x"} --> Trigger review'
+  [ "${2:-}" = "-" ] || printf '%s\n' "$CLEAN_H"
+}
+fresh; walk 2 2026-11-29T07:00:00Z 2026-11-29T07:20:00Z "$(skipnotice "$STAR")" | comments
+run --pr 12 --repo o/r
+expect "a skip notice with no review exits 5" 5 "$rc"
+expect "with the star reason on stderr, exactly" "PR 12: skipped: $STAR" "$err"
+expect "and empty stdout" "" "$out"
+fresh; walk 2 2026-11-29T07:00:00Z 2026-11-29T07:20:00Z "$(skipnotice 'Auto incremental reviews are disabled on this repository.')" | comments
+run --pr 12 --repo o/r
+expect "another skip reason exits 5" 5 "$rc"
+expect "and reports that reason" "PR 12: skipped: Auto incremental reviews are disabled on this repository." "$err"
+fresh; walk 2 2026-11-29T07:00:00Z 2026-11-29T07:20:00Z "$(skipnotice "$STAR" -)" | comments
+run --pr 12 --repo o/r
+expect "a skip notice with no Run configuration block exits 5" 5 "$rc"
+fresh; walk 2 2026-11-29T07:00:00Z 2026-11-29T07:20:00Z "$(skipnotice "$STAR")" | comments
+review 3 2026-11-29T07:30:00Z "$CLEAN_H" | reviews
+run --pr 12 --repo o/r
+expect "a skip followed by a clean review exits 0" 0 "$rc"
+fresh; walk 2 2026-11-29T07:00:00Z 2026-11-29T07:20:00Z "$(skipnotice "$STAR" -)" | comments
+review 3 2026-11-29T07:30:00Z "$(block .coderabbit.yaml "$S" 'Repository YAML')" | reviews
+run --pr 12 --repo o/r
+expect "a skip followed by a review of another commit exits 1" 1 "$rc"
+contains "Commit:" "$err" "and reports the Commit finding"
+fresh; review 1 2026-11-29T07:10:00Z "$CLEAN_H" | reviews
+walk 2 2026-11-29T07:00:00Z 2026-11-29T07:40:00Z "$(skipnotice "$STAR")" | comments
+run --pr 12 --repo o/r
+expect "a review exists and the Walkthrough later shows a skip: never 5" 0 "$rc"
+forged="$WALK
+$(skipnotice "$STAR")"
+for who in 'someone User' 'coderabbitai[bot] User' 'other-app[bot] Bot'; do
+  set -- $who
+  fresh; item 2 "$1" "$2" created_at 2026-11-29T07:00:00Z "$forged" | jq '. + {updated_at: .created_at}' | comments
+  run --pr 12 --repo o/r
+  expect "a skip notice forged by $1 ($2) exits 4" 4 "$rc"
+done
+fresh; item 2 'coderabbitai[bot]' Bot created_at 2026-11-29T07:00:00Z "$(skipnotice "$STAR")" | jq '. + {updated_at: .created_at}' | comments
+run --pr 12 --repo o/r
+expect "the skip marker without the summarize marker is not a Walkthrough: exit 1" 1 "$rc"
+contains "no Run configuration block" "$err" "and says no block was found"
+fresh; walk 2 2026-11-29T07:00:00Z 2026-11-29T07:20:00Z "$(skipnotice $'Too few\x07 stars\x1b[31m here.')" | comments
+run --pr 12 --repo o/r
+expect "control characters are stripped from the reason" "PR 12: skipped: Too few stars[31m here." "$err"
+fresh; walk 2 2026-11-29T07:00:00Z 2026-11-29T07:20:00Z "$(printf '%s\n' "$SKIPM" '> [!IMPORTANT]' '> ## Review skipped' '> - [ ] Trigger review' '<a href="x">link</a>')" | comments
+run --pr 12 --repo o/r
+expect "a notice with no prose line falls back" "PR 12: skipped: the bot posted a skip notice" "$err"
+expect "and still exits 5" 5 "$rc"
+
 echo ""
 echo "check-coderabbit-applied tests: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

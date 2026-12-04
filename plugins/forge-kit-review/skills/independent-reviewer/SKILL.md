@@ -8,7 +8,7 @@ description: |
   the overnight pipeline.
 ---
 
-<!-- independent-reviewer-version: 2 -->
+<!-- independent-reviewer-version: 3 -->
 
 # Independent reviewer
 
@@ -66,6 +66,7 @@ When the slot is declared, the round 1 report carries exactly one of:
 - `no independent review: not invocable` (the adapter name is unknown, the tool is not installed, its
   only route is one the caller cannot run, or the command fails before returning a review)
 - `no independent review: no diff`
+- `no independent review: skipped` (a pull request app said it skipped the change)
 
 ## Before keeping an adapter
 

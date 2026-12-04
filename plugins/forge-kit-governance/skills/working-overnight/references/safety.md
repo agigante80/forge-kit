@@ -11,13 +11,14 @@ anything irreversible.
   Reversible via review; runs, but the PR waits for the human. Never merged.
 - **Tier 3 (never unattended):** merge to a default or protected branch,
   force-push, delete branches/tags/data, deploy or release, read or write secrets,
-  disable a CI gate, or anything touching production. Park the item as needs-human.
+  disable a CI gate, change repository settings, rulesets or branch protection, or
+  anything touching production. Park the item as needs-human.
 
 ## Hard never-list (Tier 3)
 
 Do NOT, unattended, under any manifest: merge to main, `git push --force`, delete
 remote branches or tags, run a deploy or release, read or write secrets, disable a
-CI gate, or act outside the project's repo and its worktrees.
+CI gate, change repository settings, rulesets or branch protection, or act outside the project's repo and its worktrees.
 
 Destructive git and secrets/bulk-delete commands are additionally enforced
 mechanically by the overnight-guard hook while a run is armed: it denies them at

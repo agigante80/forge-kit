@@ -20,6 +20,28 @@ Vendor "Enforce settings", "Global overrides" and "Configure one pull request" p
 3. A `@coderabbitai configuration override` block in the description of a trusted pull request
    from a branch in the same repository adds `reviews.path_instructions` for that pull request.
 
+## Reviews that never start
+
+On the open source plan, a public repository with fewer than 10 stars gets reviews only when
+someone triggers them by hand: the **Trigger review** box in the bot's status comment, or a comment
+`@coderabbitai review` (vendor Plans page, docs.coderabbit.ai/management/plans, read 2026-12-04).
+The rule was seen applied unevenly: a repository with 0 stars was reviewed on one pull request and
+skipped on the next, so neither outcome can be relied on. The bot's Walkthrough then reads "Review
+skipped" and "This repository does not receive automatic reviews because it has fewer than 10
+stars.", and `check-coderabbit-applied.sh` exits 5 with that reason. The same notice, with another
+reason, covers a draft, an ignored label or incremental reviews turned off.
+
+The kit never posts the trigger: the adapter posts no reply, and an automatic trigger would also
+override a deliberate skip. Who triggers is the project's choice, so at install, write the rule
+only for a public repository under 10 stars, into `CONTRIBUTING.md` when the file exists;
+otherwise print it for the user to place and write nothing. At 10 stars or more, on a private
+repository, or when the count cannot be read, write nothing. The rule:
+
+> If the CodeRabbit skip notice says the repository has fewer than 10 stars, comment
+> `@coderabbitai review` on the pull request.
+
+A "Review limit reached" notice is not read: the wait runs to its bound and ends as `timeout`.
+
 ## A repository a user owns
 
 `chat.allow_non_org_members` has no effect there, so nothing limits who can send the first item's
@@ -52,6 +74,9 @@ GitHub rulesets exempt an ACTOR (a role, a team or a GitHub App), never a workfl
    with Contents write as its only write permission, plus Pull requests write only if the same
    app opens the pull request it lands through. A workflow that pushes directly needs the
    "Always" bypass mode; one that lands through a pull request needs only "For pull requests".
+   A ruleset with a bypass list cannot be the deletion guard: with head-branch auto-delete on,
+   the deletion runs as the actor who merged, so keep the deletion rule in a separate ruleset
+   with no bypass (forge-adapt's branch-deletion scan, #620).
 3. Store that app's key as an environment secret whose deployment rule is "Selected branches and
    tags", naming each protected branch (`main`, `develop`) and, for a workflow a release or tag
    push starts, only the release tag pattern, itself covered by a tag ruleset. Not "Protected

@@ -14,10 +14,10 @@ each opt-in hook, and how to upgrade are in [install-and-upgrade.md](install-and
 
 | Plugin group | Version | Install | Needs |
 |---|---|---|---|
-| [`forge-kit-adapt`](#forge-kit-adapt) | 0.13.20 | `claude plugin install forge-kit-adapt@forge-kit` | nothing |
-| [`forge-kit-devops`](#forge-kit-devops) | 0.27.4 | `claude plugin install forge-kit-devops@forge-kit` | nothing |
-| [`forge-kit-governance`](#forge-kit-governance) | 0.40.11 | `claude plugin install forge-kit-governance@forge-kit` | [`forge-kit-devops`](#forge-kit-devops), [`forge-kit-review`](#forge-kit-review), [`forge-kit-security`](#forge-kit-security) |
-| [`forge-kit-review`](#forge-kit-review) | 0.13.8 | `claude plugin install forge-kit-review@forge-kit` | [`forge-kit-security`](#forge-kit-security) |
+| [`forge-kit-adapt`](#forge-kit-adapt) | 0.13.21 | `claude plugin install forge-kit-adapt@forge-kit` | nothing |
+| [`forge-kit-devops`](#forge-kit-devops) | 0.27.5 | `claude plugin install forge-kit-devops@forge-kit` | nothing |
+| [`forge-kit-governance`](#forge-kit-governance) | 0.40.12 | `claude plugin install forge-kit-governance@forge-kit` | [`forge-kit-devops`](#forge-kit-devops), [`forge-kit-review`](#forge-kit-review), [`forge-kit-security`](#forge-kit-security) |
+| [`forge-kit-review`](#forge-kit-review) | 0.13.9 | `claude plugin install forge-kit-review@forge-kit` | [`forge-kit-security`](#forge-kit-security) |
 | [`forge-kit-roadmap`](#forge-kit-roadmap) | 0.15.25 | `claude plugin install forge-kit-roadmap@forge-kit` | [`forge-kit-devops`](#forge-kit-devops) |
 | [`forge-kit-security`](#forge-kit-security) | 0.18.11 | `claude plugin install forge-kit-security@forge-kit` | nothing |
 | [`forge-kit-testing`](#forge-kit-testing) | 0.3.3 | `claude plugin install forge-kit-testing@forge-kit` | nothing |
@@ -26,7 +26,7 @@ each opt-in hook, and how to upgrade are in [install-and-upgrade.md](install-and
 
 Reads your project, recommends the forge-kit components that fit it, and installs the ones you approve, adapted to it.
 
-- **Version:** 0.13.20
+- **Version:** 0.13.21
 - **Install:** `claude plugin install forge-kit-adapt@forge-kit`
 - **Needs:** nothing
 - **Using it:** [prerequisites, first use, opt-in hooks, removal](#using-forge-kit-adapt)
@@ -37,7 +37,7 @@ Reads your project, recommends the forge-kit components that fit it, and install
 
 Release, CI health, dependency and dead-code audits, usage reports, and the GitHub or Forgejo adapter other groups use.
 
-- **Version:** 0.27.4
+- **Version:** 0.27.5
 - **Install:** `claude plugin install forge-kit-devops@forge-kit`
 - **Needs:** nothing
 - **Using it:** [prerequisites, first use, opt-in hooks, removal](#using-forge-kit-devops)
@@ -51,7 +51,7 @@ Release, CI health, dependency and dead-code audits, usage reports, and the GitH
 
 A ticket readiness gate, governed overnight work, session handoffs, and opt-in hooks that hold sessions to your rules.
 
-- **Version:** 0.40.11
+- **Version:** 0.40.12
 - **Install:** `claude plugin install forge-kit-governance@forge-kit`
 - **Needs:** [`forge-kit-devops`](#forge-kit-devops), [`forge-kit-review`](#forge-kit-review), [`forge-kit-security`](#forge-kit-security)
 - **Using it:** [prerequisites, first use, opt-in hooks, removal](#using-forge-kit-governance)
@@ -65,7 +65,7 @@ A ticket readiness gate, governed overnight work, session handoffs, and opt-in h
 
 Code, architecture and standards reviewers, plus /full-review, a multi-lens audit that fixes or tickets its findings.
 
-- **Version:** 0.13.8
+- **Version:** 0.13.9
 - **Install:** `claude plugin install forge-kit-review@forge-kit`
 - **Needs:** [`forge-kit-security`](#forge-kit-security)
 - **Using it:** [prerequisites, first use, opt-in hooks, removal](#using-forge-kit-review)

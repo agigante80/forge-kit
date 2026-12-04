@@ -8,7 +8,7 @@ description: |
   check-coderabbit-config.sh reports a finding.
 ---
 
-<!-- coderabbit-config-version: 14 -->
+<!-- coderabbit-config-version: 15 -->
 
 # CodeRabbit config
 
@@ -106,7 +106,10 @@ bash scripts/check-coderabbit-config.sh --branch <integration-branch>
    parsing warning as the next section says); a comment asking the bot to fix something is
    declined; a comment by someone other than the author asking it to approve gets
    no approval (it may still resolve its own threads); the bot posted no changes-requested review; the app pushed no commit and opened no
-   branch.
+   branch. Exit 5 means the app skipped the pull request; see "Reviews that never start" in
+   [references/outside-the-file.md](references/outside-the-file.md).
+5. On a public repository, read the star count (`gh api repos/<owner>/<repo> --jq '.private, .stargazers_count'`).
+   Under 10 stars the app may skip automatic reviews; add the manual trigger rule that section gives.
 
 ## When the config file changes
 
@@ -139,7 +142,7 @@ property marks a key the app ignores, a renamed pin for instance. The checker pi
 `check-coderabbit-applied.sh --pr <N> [--repo <owner/repo>] [--head <sha>] [--file <path>]`
 (GitHub, `gh` and `jq`) makes the first four readings by these rules and posts nothing. Exit 0
 passes, 1 lists findings, 2 is usage or no `jq`, 3 a failed `gh` call, 4 no bot text yet (wait,
-rerun). Unrecognized properties stay a manual reading. It is no CI job: the review comes after CI.
+rerun), 5 the app skipped the pull request (stderr gives its reason). Unrecognized properties stay a manual reading. It is no CI job: the review comes after CI.
 A pass names the file read, not its pins: on a pull request that edits the file, its head must
 pass `check-coderabbit-config.sh` before anyone asks the bot for anything.
 

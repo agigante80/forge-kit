@@ -55,7 +55,14 @@ A route is always a documented command. Never call a plugin's internal script.
 - **Tool:** the CodeRabbit pull request app. Family: not stated by the vendor ("Ensemble of models & tools", coderabbit.ai, read
   2026-11-26).
 - **Route:** the app reviews a pull request by itself; the caller reads its review through the
-  forge once CI has ended. Nobody mentions the bot.
+  forge once CI has ended. Nobody mentions the bot. The caller resolves the applied check: the
+  project's `scripts/check-coderabbit-applied.sh`, then
+  `"$(git rev-parse --show-toplevel)"/plugins/*/skills/coderabbit-config/assets/check-coderabbit-applied.sh`,
+  then the highest `check-coderabbit-applied-version` under `~/.claude/plugins`, printing the path
+  used (home folded to `~`); a copy whose marker is below 4 counts as not found. It runs the check
+  when CI ends and again at the bound, reads only the exit code and discards stderr: exit 5 ends
+  the wait as `no independent review: skipped`. With no usable copy the wait runs to the bound and
+  ends as `timeout`. Reading an exit code is no triage of bot text, so item 7 holds.
 - **Hosts:** GitHub, GitLab, Bitbucket and Azure DevOps (docs.coderabbit.ai/platforms, read
   2026-11-26). Forgejo and Gitea are not listed.
 - **What leaves the machine:** the app is installed on the repository with read and write access to
@@ -70,4 +77,6 @@ A route is always a documented command. Never call a plugin's internal script.
   (the same FAQ). A deletion-request
   route and the storage region: not stated.
 - **Plans:** full pull request reviews need a paid plan or the vendor's open source plan on a
-  public repository; the free plan gives summaries only (read 2026-11-26).
+  public repository; the free plan gives summaries only (read 2026-11-26). Under 10 stars a
+  public repository's reviews must be triggered by hand (Plans page, read 2026-12-04); see the
+  `coderabbit-config` skill's "Reviews that never start".

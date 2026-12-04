@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# forge-lib-version: 62
+# forge-lib-version: 63
 # forge-lib.sh: host-aware forge operations (GitHub | Forgejo). Source it; governance components
 # call the forge_* functions instead of `gh` directly, so the same logic works whether a repo lives
 # on GitHub or a self-hosted Forgejo. ADDITIVE: a repo with no Forgejo config defaults to GitHub and
@@ -2280,6 +2280,43 @@ forge_tag_exists() {
     github) forge_api GET "/repos/$repo/git/ref/tags/$1" >/dev/null ;;
     *)      forge_api GET "/repos/$repo/tags/$1" >/dev/null ;;
   esac
+}
+
+# forge_delete_branch_on_merge: does the host delete a pull request's head branch once it merges (#620)?
+#   GitHub's field is delete_branch_on_merge, Forgejo's default_delete_branch_after_merge, both on
+#   GET /repos/{o}/{r}. Prints `true` or `false`, rc 0, when the field is a boolean. When the response
+#   lacks it, prints NOTHING and returns 104: GitHub leaves delete_branch_on_merge out for a caller
+#   without push access, and reading that as `false` would hide a setting that may be on. 104 sits
+#   above curl's 1 to 99, as the region codes do, so no transport returns it. Any other failure is
+#   the transport's rc with nothing on stdout (GitHub: gh's 1; Forgejo: 44 for a 404, 22 for another
+#   non-2xx, curl's own code). An empty response prints nothing and returns 0: that is what a dry
+#   run gets, because forge_api answers a dry-run GET with nothing, so a caller must refuse a dry run
+#   before reading and never take the empty answer as `false`. No guard of its own: forge_api's is it.
+forge_delete_branch_on_merge() {
+  local host repo field out rc
+  host="$(forge_host)" || return 2
+  repo="$(forge_repo)" || return 2
+  case "$host" in github) field=delete_branch_on_merge ;; *) field=default_delete_branch_after_merge ;; esac
+  out="$(forge_api GET "/repos/$repo")"; rc=$?
+  [ "$rc" = 0 ] || return "$rc"
+  [ -n "$out" ] || return 0
+  out="$(printf '%s' "$out" | jq -r --arg f "$field" \
+    'if type == "object" and ((.[$f] | type) == "boolean") then .[$f] else empty end' 2>/dev/null)"
+  case "$out" in true|false) printf '%s\n' "$out" ;; *) return 104 ;; esac
+}
+
+# forge_set_delete_branch_on_merge <true|false>: PATCH /repos/{o}/{r} with the host's field (#620).
+#   Prints nothing on success. rc 2 for any other value, before any request; otherwise forge_api's rc.
+forge_set_delete_branch_on_merge() {
+  local host repo field
+  case "${1-}" in
+    true|false) ;;
+    *) echo "forge-lib: forge_set_delete_branch_on_merge needs true or false" >&2; return 2 ;;
+  esac
+  host="$(forge_host)" || return 2
+  repo="$(forge_repo)" || return 2
+  case "$host" in github) field=delete_branch_on_merge ;; *) field=default_delete_branch_after_merge ;; esac
+  forge_api PATCH "/repos/$repo" "$(jq -nc --arg f "$field" --argjson v "$1" '{($f): $v}')" >/dev/null
 }
 
 # forge_release_create <tag> [title] [notes]   (both hosts accept tag_name/name/body)

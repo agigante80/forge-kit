@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# check-coderabbit-applied-version: 3
+# check-coderabbit-applied-version: 4
 # check-coderabbit-applied.sh: did the CodeRabbit app apply .coderabbit.yaml on this pull request (#612)?
 #
 # check-coderabbit-config.sh reads the file. This script reads what the app says it applied: the
@@ -22,6 +22,14 @@
 # Exit 3: gh missing, or a gh call failed.
 # Exit 4: coderabbitai[bot] (type Bot) authored no review and no issue comment yet. Exit 1 with
 #         `no Run configuration block` means it authored something, but no text it reads holds one.
+# Exit 5: the bot skipped the pull request (#621): its Walkthrough carries the hidden marker
+#         `skip review by coderabbit.ai` and it authored no review. One line on stderr,
+#         `PR N: skipped: <reason>`. The reason is the notice's first line of prose, read from the
+#         same rawlines as the block (comments removed, > quoting removed), skipping headings,
+#         alert lines ([!...]), checkboxes and lines that open with a tag; when there is none, it
+#         reads `the bot posted a skip notice`. CodeRabbit posts the same marker for every skip
+#         reason (fewer than 10 stars, incremental reviews off, a draft, an ignored label), so the
+#         reason is reported, never interpreted. Checked before any Run configuration parsing.
 #
 # Which text is read (the trust rule, the coderabbit-config skill's "When the config file changes"):
 #   - only items whose user.login is coderabbitai[bot] AND whose user.type is Bot;
@@ -49,6 +57,7 @@ set -u
 me="check-coderabbit-applied"
 BOT='coderabbitai[bot]'
 MARKER='summarize by coderabbit.ai'
+SKIPMARK='skip review by coderabbit.ai'
 LAYERS='Repository YAML'
 # Whole-value matches: [[ =~ ]] anchors the whole value, not one line of it, so a newline fails.
 REPO_RE='^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'
@@ -131,7 +140,12 @@ def parse: (rawlines | section) as $sec | $sec.lines as $l
 | ( [ ($walk | select(. != null) | {key: .updated_at, id, body, where: "Walkthrough"}),
       ( $rs[] | select(bot) | {key: .submitted_at, id, body, where: "review"} ) ]
     | map(. + (. | parse)) | map(select(.has)) | sort_by(.key, .id) | reverse ) as $cands
+| ( [ $rs[] | select(bot) ] | length ) as $nrev
 | if $nbot == 0 then "NOBOT"
+  elif $walk != null and $nrev == 0 and (($walk.body // "") | contains($skipmark)) then
+    ( [ $walk | rawlines[] | sub("^\\s+"; "") | sub("\\s+$"; "")
+        | select(. != "" and (test("^(#|\\[!|- \\[[ xX]\\]|<)") | not)) ] | first ) as $why
+    | "SKIP\t\(($why // "the bot posted a skip notice") | clean)"
   else
     ( ([ $cands[] | select(.sha == $head) ] | first) // ($cands | first) ) as $s
     | if $s == null then "F\tno Run configuration block: no CodeRabbit review or Walkthrough summary holds one"
@@ -156,13 +170,14 @@ def parse: (rawlines | section) as $sec | $sec.lines as $l
 # Both lists reach jq on stdin, never as an argument, so a long pull request cannot overflow ARG_MAX.
 c=$(printf '%s' "$comments" | jq -cs '{c: .}' 2>/dev/null) || die 3 "the comments gh returned are not JSON"
 r=$(printf '%s' "$reviews" | jq -cs '{r: .}' 2>/dev/null) || die 3 "the reviews gh returned are not JSON"
-if ! result=$(printf '%s\n%s\n' "$c" "$r" | jq -rs --arg bot "$BOT" --arg marker "$MARKER" \
+if ! result=$(printf '%s\n%s\n' "$c" "$r" | jq -rs --arg bot "$BOT" --arg marker "$MARKER" --arg skipmark "$SKIPMARK" \
       --arg layers "$LAYERS" --arg head "$head" --arg file "$file" "add | $prog" 2>&1); then
   die 3 "the replies of gh could not be read ($result)"
 fi
 
 case "$result" in
   NOBOT) die 4 "no CodeRabbit text on pull request $pr yet" ;;
+  SKIP*) echo "PR $pr: skipped: ${result#SKIP?}" >&2; exit 5 ;;
   OK*) echo "$me: PR $pr: CodeRabbit applied $file at ${head:0:7} (${result#OK?}, $LAYERS)"; exit 0 ;;
 esac
 printf '%s\n' "$result" | while IFS= read -r line; do

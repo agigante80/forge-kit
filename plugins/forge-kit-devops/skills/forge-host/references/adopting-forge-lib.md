@@ -133,3 +133,21 @@ exported variable reaches them all.
 - **Side effects:** a `FORGE_DRY_RUN=1` call runs the filter too, so a filter must only print.
 - **Scope:** `forge_issue_create` only. The title is never filtered, and a later `forge_issue_edit`
   or comment is not filtered either.
+
+## Head-branch auto-delete (forge-lib v63, #620)
+
+`forge_delete_branch_on_merge` reads the repository object once and prints `true` or `false`. The
+field is `delete_branch_on_merge` on GitHub and `default_delete_branch_after_merge` on Forgejo, and
+neither function ever reads or writes the other host's name. GitHub leaves the field out for a
+caller without push access, so absent or non-boolean is rc 104 (forge-lib's own range, above every
+curl code), never `false`. A failed read returns `forge_api`'s code: 44 for a Forgejo 404, 22 for
+another Forgejo HTTP failure, `gh`'s code on GitHub. Decide by the code, never by the output.
+
+`forge_set_delete_branch_on_merge true|false` sends one PATCH of `/repos/<owner>/<repo>` whose body
+is built with `jq` and holds only that field; its code is `forge_api`'s. Neither function has a
+dry-run guard of its own: under `FORGE_DRY_RUN=1` `forge_api` prints its line, sends nothing and
+returns 0 with an empty body, so the read prints nothing and returns 0.
+
+Turning the setting on without a deletion rule that no one bypasses deletes a long-lived branch the
+first time a pull request from it merges. On GitHub, `scripts/forge-adapt-branch-safety.sh` checks
+that and does the write in the safe order (forge-adapt's `references/drift.md`).

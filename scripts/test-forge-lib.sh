@@ -5811,6 +5811,75 @@ mut558 'the no-ref note printed with the scan off' c558_noref_off '  [ "$on" = 1
 mut558 'the no-ref note not memoised' c558_noref_once '  _forge_leak_note noref "leak-guard: default branch not readable; no allowlist used"' '  echo "forge-lib: leak-guard: default branch not readable; no allowlist used" >&2'
 rm -rf "$T/m558" "$D558" "$D558.idx"
 
+# --- #620: the head-branch auto-delete setting, read and written per host ----------------------------
+# The gh stub logs argv and any stdin body; the curl stub answers $D620BODY with HTTP $D620STATUS,
+# logging argv and body. Every call runs in a subshell with the library sourced fresh.
+echo "== #620: the auto-delete setting, both hosts =="
+D620="$T/d620"; mkdir -p "$D620/bin"
+cat > "$D620/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+printf 'gh %s\n' "$*" >> "$D620/log"
+case "$*" in *"--input -"*) printf 'body %s\n' "$(cat)" >> "$D620/log" ;; esac
+printf '%s' "$D620BODY"
+exit "${D620RC:-0}"
+STUB
+cat > "$D620/bin/curl" <<'STUB'
+#!/usr/bin/env bash
+printf 'curl %s\n' "$*" >> "$D620/log"
+case "$*" in *"--data-binary @-"*) printf 'body %s\n' "$(cat)" >> "$D620/log" ;; esac
+printf '%s\n%s' "$D620BODY" "${D620STATUS:-200}"
+STUB
+chmod +x "$D620/bin/gh" "$D620/bin/curl"
+d620() {  # d620 <github|forgejo> <body> <status-or-rc> <function> [args]: sets D620OUT, D620RC
+  local h="$1" body="$2" code="$3"; shift 3
+  : > "$D620/log"
+  D620OUT="$( ( . "$LIB"; export D620 D620BODY="$body" PATH="$D620/bin:$PATH" FORGE_REPO=o/r FORGE_NO_GIT_CREDENTIALS=1
+      if [ "$h" = github ]; then export FORGE_HOST=github D620RC="$code"
+      else export FORGE_HOST=forgejo FORGE_API_URL=https://forge.example.com FORGEJO_TOKEN=tok D620STATUS="$code"; fi
+      "$@" ) 2>/dev/null )"; D620RC=$?
+}
+d620 github '{"name":"r","delete_branch_on_merge":true}' 0 forge_delete_branch_on_merge
+expect "#620: GitHub read prints true" "true/0" "$D620OUT/$D620RC"
+d620 github '{"name":"r","delete_branch_on_merge":false}' 0 forge_delete_branch_on_merge
+expect "#620: GitHub read prints false" "false/0" "$D620OUT/$D620RC"
+grep -q '^gh api -X GET repos/o/r$' "$D620/log" && ok "#620: GitHub read asks GET repos/o/r" || bad "#620: GitHub read asked: $(cat "$D620/log")"
+d620 github '{"name":"r"}' 0 forge_delete_branch_on_merge
+expect "#620: GitHub field absent prints nothing, rc 104" "/104" "$D620OUT/$D620RC"
+d620 github '{"name":"r","delete_branch_on_merge":null}' 0 forge_delete_branch_on_merge
+expect "#620: GitHub field null is absent, rc 104" "/104" "$D620OUT/$D620RC"
+d620 github '{"message":"Not Found"}' 1 forge_delete_branch_on_merge
+expect "#620: GitHub failing read returns 1, prints nothing" "/1" "$D620OUT/$D620RC"
+d620 github '{"name":"r","default_delete_branch_after_merge":true}' 0 forge_delete_branch_on_merge
+expect "#620: GitHub never reads the Forgejo field" "/104" "$D620OUT/$D620RC"
+d620 forgejo '{"name":"r","default_delete_branch_after_merge":true}' 200 forge_delete_branch_on_merge
+expect "#620: Forgejo read prints true" "true/0" "$D620OUT/$D620RC"
+d620 forgejo '{"name":"r","delete_branch_on_merge":true}' 200 forge_delete_branch_on_merge
+expect "#620: Forgejo never reads the GitHub field" "/104" "$D620OUT/$D620RC"
+d620 forgejo '{"message":"not found"}' 404 forge_delete_branch_on_merge
+expect "#620: Forgejo 404 read returns 44, prints nothing" "/44" "$D620OUT/$D620RC"
+d620 forgejo '{"message":"forbidden"}' 403 forge_delete_branch_on_merge
+expect "#620: Forgejo 403 read returns 22, prints nothing" "/22" "$D620OUT/$D620RC"
+OUT620="$( ( . "$LIB"; export D620 D620BODY='{"delete_branch_on_merge":false}' PATH="$D620/bin:$PATH" FORGE_REPO=o/r FORGE_HOST=github FORGE_DRY_RUN=1; : > "$D620/log"; forge_delete_branch_on_merge ) 2>/dev/null )"; RC620=$?
+expect "#620: a dry-run read prints nothing, rc 0, sends nothing" "/0/" "$OUT620/$RC620/$(cat "$D620/log")"
+d620 github '' 0 forge_set_delete_branch_on_merge true
+expect "#620: GitHub set prints nothing, rc 0" "/0" "$D620OUT/$D620RC"
+grep -q '^gh api -X PATCH repos/o/r --input -$' "$D620/log" && grep -qx 'body {"delete_branch_on_merge":true}' "$D620/log" \
+  && ok "#620: GitHub set sends PATCH repos/o/r with delete_branch_on_merge" || bad "#620: GitHub set sent: $(cat "$D620/log")"
+grep -q default_delete_branch_after_merge "$D620/log" && bad "#620: GitHub set named the Forgejo field" || ok "#620: GitHub set never names the Forgejo field"
+d620 github '{"message":"Forbidden"}' 1 forge_set_delete_branch_on_merge true
+expect "#620: GitHub rejected set returns 1, prints nothing" "/1" "$D620OUT/$D620RC"
+d620 forgejo '{}' 200 forge_set_delete_branch_on_merge false
+grep -q -- '-X PATCH' "$D620/log" && grep -qx 'body {"default_delete_branch_after_merge":false}' "$D620/log" \
+  && ok "#620: Forgejo set sends PATCH with default_delete_branch_after_merge" || bad "#620: Forgejo set sent: $(cat "$D620/log")"
+grep -q '"delete_branch_on_merge"' "$D620/log" && bad "#620: Forgejo set named the GitHub field" || ok "#620: Forgejo set never names the GitHub field"
+d620 forgejo '{"message":"forbidden"}' 403 forge_set_delete_branch_on_merge true
+expect "#620: Forgejo 403 set returns 22" 22 "$D620RC"
+d620 forgejo '{"message":"not found"}' 404 forge_set_delete_branch_on_merge true
+expect "#620: Forgejo 404 set returns 44" 44 "$D620RC"
+d620 github '' 0 forge_set_delete_branch_on_merge yes
+expect "#620: set with yes returns 2 and sends nothing" "2/" "$D620RC/$(cat "$D620/log")"
+rm -rf "$D620"
+
 
 UQ_TEXT="no two ok/FAIL rows share a text"
 expect "$UQ_TEXT" "" "$(sort "$T/rows" 2>&1 | uniq -d; uq_n=$(grep -cxF -- "$UQ_TEXT" "$T/rows" 2>/dev/null); [ "${uq_n:-0}" = 0 ] || echo "$UQ_TEXT"; [ "$(wc -l 2>/dev/null < "$T/rows" || echo 0)" -ge $((pass+fail)) ] || echo "row recorder saw fewer rows than the counters")"

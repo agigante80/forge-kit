@@ -33,6 +33,9 @@ with write access can replace it for one review with a `--with-config` comment: 
 protected, and branch protection, not the file, is what keeps the app's status out of the
 required checks.
 
+If the CodeRabbit skip notice says the repository has fewer than 10 stars, comment
+`@coderabbitai review` on the pull request.
+
 ## The rules CI enforces
 
 - **Version markers.** Every agent, skill and command carries a `<!-- <name>-version: N -->`

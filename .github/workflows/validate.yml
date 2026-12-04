@@ -592,6 +592,10 @@ jobs:
       - name: forge-adapt refresh tests
         run: bash scripts/test-forge-adapt-refresh.sh
 
+      # Issue #620: head-branch auto-delete is judged only through the kit's own deletion ruleset.
+      - name: forge-adapt branch-safety tests
+        run: bash scripts/test-forge-adapt-branch-safety.sh
+
       # Issue #528: an http forge URL makes forge-lib refuse in CI unless FORGE_ALLOW_HTTP is 1.
       - name: forge-adapt http-steps tests
         run: bash scripts/test-forge-adapt-http-steps.sh

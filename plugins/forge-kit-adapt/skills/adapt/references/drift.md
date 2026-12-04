@@ -258,6 +258,35 @@ reported, 3 means a workflow dir or file was unreadable (report it, keep the res
 The script prints; editing a workflow is the user's act. Never edit one, and never write the variable
 into settings.
 
+## The branch-deletion scan (#620)
+
+GitHub's "Automatically delete head branches" deletes a long-lived branch (an integration branch,
+a release branch) the moment a pull request from it merges, unless a deletion rule stops it. A
+ruleset with a bypass list does not: the bypass actor merged the pull request, so the deletion ran
+as them. Rulesets layer, and the most restrictive applies, so a second ruleset holding only the
+deletion rule with an empty bypass list protects the branch for everyone, admins included. Run on
+every `drift` and `refresh`:
+
+```bash
+"${FORGE_KIT_DIR:?}"/scripts/forge-adapt-branch-safety.sh --project "$PWD" [--branch <name>]...
+```
+
+Pass `--branch` for each long-lived branch the project's CLAUDE.md or workflow names besides the
+default branch; nothing is inferred. Rows are tab separated, `repo` first: `setting`
+(`on`, `off`, or `unknown` when the caller cannot see it), one `branch <name> covered|unsafe|cannot-verify
+<reason>` per branch, `weakened` when the kit ruleset (`forge-kit: never delete long-lived
+branches`) lost a condition, `rulesets unreadable`, `finding unsafe-auto-delete` (the setting is on
+and a branch is not covered) or `finding auto-delete-unverifiable`, and `advice` when the setting
+is off. A branch is `covered` only through the kit ruleset, because a bypass list is visible only
+with write access. Print the rows; a finding goes in the drift report's summary.
+
+The advice row is the exact `--apply` command. Run it only when the user asks: it creates the kit
+ruleset when none exists, re-reads it by id, and only when it covers every branch turns the setting
+on. Protection first, then the setting. It never edits an existing ruleset, refuses under
+`FORGE_DRY_RUN=1` and under an armed overnight run (exit 4), and without admin rights prints
+`refused` and exits 0. A maintainer who really wants to delete a covered branch disables the kit
+ruleset first. Forgejo prints `unsupported` (#622). Exit 2 is usage or a bad branch name.
+
 ## The marker delta in `refresh <name>` (#529)
 
 The library is a depth-1 marketplace checkout, so the history behind an installed marker is usually
