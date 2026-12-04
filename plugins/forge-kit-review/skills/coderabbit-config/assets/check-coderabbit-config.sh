@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# check-coderabbit-config-version: 8
+# check-coderabbit-config-version: 9
 # check-coderabbit-config.sh: fail when a .coderabbit.yaml lets the reviewer do more than advise (#598).
 #
 # The CodeRabbit pull request app is installed with write access, and several of its features are
@@ -52,8 +52,10 @@
 #                         teams (the vendor requires one; an entry with neither was reported to drop the file); every `mode` under
 #                         reviews.pre_merge_checks, custom checks included, a string and never `error`;
 #                         every custom check a mapping
-#   3. scope              base_branches REQUIRED, a non-empty list without the template
-#                         placeholder; every ignore_usernames entry ends in [bot] or was allowed;
+#   3. scope              auto_review.enabled true or absent (false starts no review at all, #619);
+#                         base_branches REQUIRED, a non-empty list of non-empty strings without
+#                         the template placeholder (the vendor drops a file holding another entry
+#                         type, #619); every ignore_usernames entry ends in [bot] or was allowed;
 #                         drafts not true; auto_incremental_review REQUIRED false (vendor default
 #                         true: every push to an open pull request is reviewed again)
 #   4. quiet              labels, reviewers, issue enrichment and labeling not true;
@@ -259,6 +261,14 @@ req_false(["reviews","fail_commit_status"]),
            else empty end
     end ),
 
+( at(["reviews","auto_review","enabled"]) as $e
+  | if (present(["reviews","auto_review","enabled"]) | not) or $e == true then empty
+    else "reviews.auto_review.enabled: is \($e | show), and it must be true or absent; with it off the app starts no review, so the reviewer slot stays empty" end ),
+( at(["reviews","auto_review","base_branches"]) as $b
+  | if ($b | type) != "array" then empty
+    else $b | to_entries[] | select((.value | type) != "string" or .value == "")
+         | "reviews.auto_review.base_branches[\(.key)]: is \(.value | show), and every entry must be a non-empty string; the vendor drops a file with a wrong value type, so no pin applies"
+    end ),
 ( at(["reviews","auto_review","base_branches"]) as $b
   | if $b == null then "reviews.auto_review.base_branches: missing, so only the default branch is reviewed"
     elif ($b | type) != "array" or ($b | length) == 0 then "reviews.auto_review.base_branches: is \($b | show), and it must be a non-empty list"
@@ -309,6 +319,7 @@ pinned='
   ["reviews","fail_commit_status"],
   (["title","description","issue_assessment"][] | ["reviews","pre_merge_checks",.,"mode"]),
   ["reviews","pre_merge_checks","custom_checks","[]","mode"],
+  ["reviews","auto_review","enabled"],
   ["reviews","auto_review","base_branches"],
   ["reviews","auto_review","ignore_usernames"],
   ["reviews","auto_review","drafts"],

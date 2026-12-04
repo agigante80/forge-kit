@@ -8,7 +8,7 @@ description: |
   check-coderabbit-config.sh reports a finding.
 ---
 
-<!-- coderabbit-config-version: 13 -->
+<!-- coderabbit-config-version: 14 -->
 
 # CodeRabbit config
 
@@ -69,9 +69,9 @@ are the contract in `forge-kit-review:independent-reviewer`; read that skill and
   value type, the app ignores all of it for that review and uses the next layers: central
   configuration, web interface settings, then vendor defaults, which leave the pushing features
   on. The pull request summary then opens with a parsing warning (vendor "Configuration
-  file" page, read 2026-11-27). The checker types only the pinned keys and their parents, not
-  list elements beyond its row (`base_branches: ["develop", 7]` passes), so it passes a file the
-  app drops for another key; the vendor validator and the applied check below catch that.
+  file" page, read 2026-11-27). The checker types only the pinned keys, their parents and the
+  list elements its rows name, so it passes a file the app drops for another key; the vendor
+  validator and the applied check below catch that.
 - **Some writing stays on.** The review, its summary (`reviews.high_level_summary`), the
   low-quality label (`reviews.slop_detection`), `reviews.auto_title_placeholder` and
   `chat.integrations` are not pinned: they write to the pull request or a tracker, never the code.
@@ -168,7 +168,8 @@ only `true` and `false` are booleans, so `enabled: no` fails its pin. Write `fal
 | | `reviews.auto_approvals.approve_on_skipped_review`, and the legacy aliases `reviews.request_changes_workflow`, `reviews.allow_author_approval` | false or absent |
 | | `reviews.auto_approvals.overrides` | absent or an empty list; otherwise every entry sets `enabled: false` and names a non-empty `paths` or `teams` list |
 | | every `mode` under `reviews.pre_merge_checks`, custom checks included | a string, never `error`; every custom check is a mapping |
-| Scope | `reviews.auto_review.base_branches` | present, a non-empty list, the placeholder replaced, one entry matching `--branch` when given |
+| Scope | `reviews.auto_review.enabled` | true or absent |
+| | `reviews.auto_review.base_branches` | present, a non-empty list of non-empty strings, the placeholder replaced, one entry matching `--branch` when given |
 | | `reviews.auto_review.ignore_usernames` | every entry ends in `[bot]` or was passed with `--allow-ignored` |
 | | `reviews.auto_review.drafts` | false or absent |
 | | `reviews.auto_review.auto_incremental_review` | present and false |

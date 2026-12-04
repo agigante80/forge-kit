@@ -178,10 +178,31 @@ run --branch develop;      expect "--branch matches an alternation entry" 0 "$rc
 run --branch release/1.2;  expect "--branch matches a pattern entry" 0 "$rc"
 run --branch developx;     expect "the match is anchored at the end" 1 "$rc"
 run --branch my-develop;   expect "the match is anchored at the start" 1 "$rc"
-mut '.reviews.auto_review.base_branches = ["(", 7]'; run --branch develop
+mut '.reviews.auto_review.base_branches = ["("]'; run --branch develop
 expect "an entry that is not a valid regex matches nothing and does not crash" 1 "$rc"
 expect "and is one finding" 1 "$(grep -c . <<< "$err")"
 run; expect "without --branch the entries are not matched" 0 "$rc"
+# Every entry a non-empty string (#619): the vendor drops a file holding another entry type, so
+# a stray number beside a matching branch used to pass while no pin applied.
+mut '.reviews.auto_review.base_branches = ["develop", 7]'; run --branch develop
+expect "a number beside a matching branch exits 1 (#619)" 1 "$rc"
+contains "reviews.auto_review.base_branches[1]: is 7, and every entry must be a non-empty string" "$err" "it names the entry by index"
+expect "and is the only finding" 1 "$(grep -c . <<< "$err")"
+breaks "a number entry without --branch" '.reviews.auto_review.base_branches = ["develop", 7]' "reviews.auto_review.base_branches[1]: is 7"
+breaks "an empty-string entry" '.reviews.auto_review.base_branches = ["develop", ""]' 'reviews.auto_review.base_branches[1]: is "", and every entry must be a non-empty string'
+breaks "a null entry" '.reviews.auto_review.base_branches = [null, "develop"]' "reviews.auto_review.base_branches[0]: is null"
+breaks "a list entry" '.reviews.auto_review.base_branches = ["develop", ["x"]]' 'reviews.auto_review.base_branches[1]: is ["x"]'
+mut '.reviews.auto_review.base_branches = [true, 7]'; run
+expect "two bad entries are two findings" 2 "$(grep -c 'every entry must be a non-empty string' <<< "$err")"
+mut '.reviews.auto_review.base_branches = [7]'; run --branch develop
+expect "a lone number with --branch is the entry and the missing match" 2 "$(grep -c . <<< "$err")"
+contains "no entry matches the branch" "$err" "and the missing match is still reported"
+# Automatic review on (#619): false or a bare key leaves the reviewer slot empty.
+breaks "automatic review off" '.reviews.auto_review.enabled = false' "reviews.auto_review.enabled: is false, and it must be true or absent"
+breaks "a bare auto_review.enabled" '.reviews.auto_review.enabled = null' "reviews.auto_review.enabled: is null, and it must be true or absent"
+breaks "auto_review.enabled as a string" '.reviews.auto_review.enabled = "true"' 'reviews.auto_review.enabled: is "true", and it must be true or absent'
+holds "automatic review on" '.reviews.auto_review.enabled = true'
+holds "auto_review.enabled absent" 'del(.reviews.auto_review.enabled)'
 breaks "a person in ignore_usernames" '.reviews.auto_review.ignore_usernames = ["dependabot[bot]", "alice"]' '"alice" does not end in [bot]'
 breaks "a number in ignore_usernames" '.reviews.auto_review.ignore_usernames = [3]' "3 does not end in [bot]"
 breaks "ignore_usernames as a string" '.reviews.auto_review.ignore_usernames = "renovate[bot]"' "reviews.auto_review.ignore_usernames: is"
@@ -436,7 +457,7 @@ def md: {type: "object", properties: {mode: {type: "string"}}};
     auto_approvals: {properties: {enabled: {}, allow_author_approval: {}, approve_on_skipped_review: {}, overrides: {type: "array", items: en}}},
     pre_merge_checks: {properties: {docstrings: md, title: md, description: md, issue_assessment: md,
       custom_checks: {type: "array", items: md}}},
-    auto_review: {properties: {drafts: {}, auto_incremental_review: {}, base_branches: {}, ignore_usernames: {}}},
+    auto_review: {properties: {enabled: {}, drafts: {}, auto_incremental_review: {}, base_branches: {}, ignore_usernames: {}}},
     finishing_touches: {properties: {docstrings: en, unit_tests: en, simplify: en, autofix: en, fix_ci: en,
       resolve_merge_conflict: en, custom: {}}}}},
   issue_enrichment: {properties: {auto_enrich: en, labeling: {properties: {auto_apply_labels: {}}},
@@ -464,7 +485,8 @@ expect "a schema whose override entry lost enabled exits 1" 1 "$rc"
 contains "reviews.auto_approvals.overrides[].enabled" "$err" "it names the override item key"
 for d in '.properties.early_access:early_access' '.properties.reviews.properties.review_info:reviews.review_info' \
          '.properties.reviews.properties.auto_approvals.properties.approve_on_skipped_review:reviews.auto_approvals.approve_on_skipped_review' \
-         '.properties.reviews.properties.auto_review.properties.auto_incremental_review:reviews.auto_review.auto_incremental_review'; do
+         '.properties.reviews.properties.auto_review.properties.auto_incremental_review:reviews.auto_review.auto_incremental_review' \
+         '.properties.reviews.properties.auto_review.properties.enabled:reviews.auto_review.enabled'; do
   sch "del(${d%%:*})"; run --schema "$S"
   expect "a schema without ${d##*:} exits 1" 1 "$rc"
   contains "$S: ${d##*:}: the vendor schema no longer defines" "$err" "it names ${d##*:}"
@@ -478,7 +500,7 @@ sch 'del(.properties.reviews.properties.request_changes_workflow)'; run --schema
 expect "a deprecated alias leaving the schema is not drift" 0 "$rc"
 printf '{}\n' > "$S"; run --schema "$S"
 expect "an empty schema exits 1" 1 "$rc"
-expect "and names all thirty-three pinned keys" 33 "$(grep -c 'schema no longer defines' <<< "$err")"
+expect "and names all thirty-four pinned keys" 34 "$(grep -c 'schema no longer defines' <<< "$err")"
 sch 'del(.properties.chat)'; mut '.reviews.fail_commit_status = true'; run --schema "$S"
 expect "a broken pin and a drifted key exit 1" 1 "$rc"
 expect "and are two lines" 2 "$(grep -c . <<< "$err")"
